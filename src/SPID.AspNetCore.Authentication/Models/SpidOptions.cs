@@ -132,7 +132,8 @@ namespace SPID.AspNetCore.Authentication.Models
         /// </value>
         public async Task<IEnumerable<IdentityProvider>> GetIdentityProviders(IHttpClientFactory httpClientFactory)
         {
-            List<IdentityProvider> result = _identityProviders;
+            // copy the list: adding the registry providers to the original one would make it grow at every call
+            List<IdentityProvider> result = new(_identityProviders);
             if (CacheIdpMetadata)
             {
                 await cachedIdentityProvidersSemaphore.WaitAsync();
