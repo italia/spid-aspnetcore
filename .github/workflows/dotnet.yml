@@ -144,12 +144,19 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get -o Acquire::Retries=3 update
-        sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends xmlsec1 libxmlsec1-openssl libxml2-dev libxmlsec1-dev pkg-config || {
-          echo "::group::apt diagnostics"; cat /etc/os-release; apt-cache policy xmlsec1 libxmlsec1-dev libxml2-dev pkg-config; echo "::endgroup::"; exit 1; }
+        if ! sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends xmlsec1 libxmlsec1-openssl > "$RUNNER_TEMP/apt.log" 2>&1; then
+          cat "$RUNNER_TEMP/apt.log"
+          echo "::error title=apt-get failed::$(. /etc/os-release; echo "$PRETTY_NAME"): $(tail -n 8 "$RUNNER_TEMP/apt.log" | tr '\n' ' ')"
+          exit 1
+        fi
     - name: Install spid-sp-test
       run: |
         python3 -m venv "$RUNNER_TEMP/venv"
-        "$RUNNER_TEMP/venv/bin/pip" install --no-cache-dir "spid-sp-test==${SPID_SP_TEST_VERSION}"
+        if ! "$RUNNER_TEMP/venv/bin/pip" install --no-cache-dir "spid-sp-test==${SPID_SP_TEST_VERSION}" > "$RUNNER_TEMP/pip.log" 2>&1; then
+          cat "$RUNNER_TEMP/pip.log"
+          echo "::error title=pip install failed::$(tail -n 12 "$RUNNER_TEMP/pip.log" | tr '\n' ' ')"
+          exit 1
+        fi
         echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
     - name: Test Requests/Responses with spid-sp-test
       run: spid_sp_test --metadata-url https://localhost:5001/metadata-spid/metadata.xml --authn-url https://localhost:5001/home/login?idpname=SpidSpTest --extra --debug ERROR --profile spid-sp-public -tr
