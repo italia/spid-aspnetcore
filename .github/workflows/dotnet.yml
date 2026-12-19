@@ -144,11 +144,14 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get -o Acquire::Retries=3 update
-        if ! sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends xmlsec1 libxmlsec1-openssl > "$RUNNER_TEMP/apt.log" 2>&1; then
+        # the package of the OpenSSL plugin has been renamed in the newer Ubuntu releases (libxmlsec1-openssl1)
+        openssl_plugin=$(apt-cache show libxmlsec1-openssl1 > /dev/null 2>&1 && echo libxmlsec1-openssl1 || echo libxmlsec1-openssl)
+        if ! sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends xmlsec1 "$openssl_plugin" > "$RUNNER_TEMP/apt.log" 2>&1; then
           cat "$RUNNER_TEMP/apt.log"
           echo "::error title=apt-get failed::$(. /etc/os-release; echo "$PRETTY_NAME"): $(tail -n 8 "$RUNNER_TEMP/apt.log" | tr '\n' ' ')"
           exit 1
         fi
+        xmlsec1 --version
     - name: Install spid-sp-test
       run: |
         python3 -m venv "$RUNNER_TEMP/venv"
