@@ -20,9 +20,7 @@ namespace SPID.AspNetCore.Authentication.Helpers
             BusinessValidation.ValidationNotNullNotWhitespace(certFilePath, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.CertificatePathNullOrEmpty, SpidErrorCode.CertificatePathNullOrEmpty));
             BusinessValidation.ValidationNotNullNotWhitespace(certPassword, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.CertificatePasswordNullOrEmpty, SpidErrorCode.CertificatePasswordNullOrEmpty));
 
-            return new X509Certificate2(certFilePath,
-                certPassword,
-                X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
+            return LoadPkcs12(certFilePath, certPassword);
         }
 
         /// <summary>
@@ -36,8 +34,51 @@ namespace SPID.AspNetCore.Authentication.Helpers
             BusinessValidation.ValidationNotNullNotWhitespace(certificateString64, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.CertificateRawStringNullOrEmpty, SpidErrorCode.CertificateRawStringNullOrEmpty));
             BusinessValidation.ValidationNotNullNotWhitespace(certPassword, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.CertificatePasswordNullOrEmpty, SpidErrorCode.CertificatePasswordNullOrEmpty));
             var certificateBytes = Convert.FromBase64String(certificateString64);
-            return new X509Certificate2(certificateBytes, certPassword,
+            return LoadPkcs12(certificateBytes, certPassword);
+        }
+
+        /// <summary>
+        /// Loads a public certificate from its DER-encoded bytes (as they are read from the metadata).
+        /// </summary>
+        internal static X509Certificate2 LoadCertificate(byte[] rawData)
+        {
+#if NET9_0_OR_GREATER
+            return X509CertificateLoader.LoadCertificate(rawData);
+#else
+            return new X509Certificate2(rawData);
+#endif
+        }
+
+        /// <summary>
+        /// Loads a PKCS#12 certificate. On .NET 9+ the private key is not persisted (ephemeral), which avoids the
+        /// "Keyset does not exist" error raised by machine/persisted key sets when the process has no access to them.
+        /// </summary>
+        private static X509Certificate2 LoadPkcs12(string source, string password)
+        {
+#if NET9_0_OR_GREATER
+            // EphemeralKeySet is not supported on macOS
+            var flags = OperatingSystem.IsMacOS() ? X509KeyStorageFlags.Exportable : X509KeyStorageFlags.EphemeralKeySet;
+            return X509CertificateLoader.LoadPkcs12FromFile(source, password, flags);
+#else
+            return new X509Certificate2(source, password,
                 X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
+#endif
+        }
+
+        /// <summary>
+        /// Loads a PKCS#12 certificate. On .NET 9+ the private key is not persisted (ephemeral), which avoids the
+        /// "Keyset does not exist" error raised by machine/persisted key sets when the process has no access to them.
+        /// </summary>
+        private static X509Certificate2 LoadPkcs12(byte[] source, string password)
+        {
+#if NET9_0_OR_GREATER
+            // EphemeralKeySet is not supported on macOS
+            var flags = OperatingSystem.IsMacOS() ? X509KeyStorageFlags.Exportable : X509KeyStorageFlags.EphemeralKeySet;
+            return X509CertificateLoader.LoadPkcs12(source, password, flags);
+#else
+            return new X509Certificate2(source, password,
+                X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
+#endif
         }
 
 

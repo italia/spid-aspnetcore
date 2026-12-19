@@ -123,7 +123,9 @@ namespace SPID.AspNetCore.Authentication.Saml
 
             if (!string.IsNullOrEmpty(assertionConsumerServiceURL))
             {
-                authreq.ProtocolBinding = requestMethod == RequestMethod.Post ? SamlConst.ProtocolBindingPOST : SamlConst.ProtocolBindingRedirect;
+                // the binding of the response to the AssertionConsumerService (always HTTP-POST for SPID, TR pag. 8),
+                // whatever the binding used to send the request to the identity provider
+                authreq.ProtocolBinding = SamlConst.ProtocolBindingPOST;
                 authreq.AssertionConsumerServiceURL = assertionConsumerServiceURL;
             }
 
@@ -197,11 +199,10 @@ namespace SPID.AspNetCore.Authentication.Saml
         /// <param name="identityProvider">The IdentityProvider.</param>
         /// <exception cref="Exception">
         /// </exception>
-        public static void ValidateAuthnResponse(this ResponseType response, AuthnRequestType request, IdentityProvider identityProvider, string serializedResponse)
+        public static void ValidateAuthnResponse(this ResponseType response, AuthnRequestType request, IdentityProvider identityProvider, string serializedResponse, TimeSpan clockSkewTolerance = default, SignatureValidationOptions signatureValidationOptions = null)
         {
             // Verify signature
-            var xmlDoc = new XmlDocument() { PreserveWhitespace = true };
-            xmlDoc.LoadXml(serializedResponse);
+            var xmlDoc = XmlHelpers.LoadXmlSecure(serializedResponse);
 
             BusinessValidation.ValidationCondition(() => response.Status == null, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.StatusNotValid, SpidErrorCode.ResponseStatusMancante));
             BusinessValidation.ValidationCondition(() => response.Status.StatusCode == null, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.StatusCodeNotValid, SpidErrorCode.ResponseStatusCodeMancante));
@@ -258,13 +259,13 @@ namespace SPID.AspNetCore.Authentication.Saml
             BusinessValidation.ValidationCondition(() => response.GetAssertion()?.Signature == null, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.AssertionSignatureNotFound, SpidErrorCode.ResponseAssertionNonFirmata));
             BusinessValidation.ValidationCondition(() => response.GetAssertion().Signature.KeyInfo?.GetX509Data()?.GetBase64X509Certificate() != response.Signature.KeyInfo?.GetX509Data()?.GetBase64X509Certificate(), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.AssertionSignatureDifferent, SpidErrorCode.AssertionFirmaDiversa));
             //var metadataXmlDoc = metadataIdp.SerializeToXmlDoc();
-            BusinessValidation.ValidationCondition(() => !XmlHelpers.VerifySignature(xmlDoc, identityProvider), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
+            BusinessValidation.ValidationCondition(() => !XmlHelpers.VerifySignature(xmlDoc, identityProvider, signatureValidationOptions), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
 
             BusinessValidation.ValidationCondition(() => response.Version != SamlConst.Version, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.VersionNotValid, SpidErrorCode.ResponseVersionNoDue));
             BusinessValidation.ValidationNotNullNotWhitespace(response.ID, new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.NotSpecified, nameof(response.ID)), SpidErrorCode.ResponseIdNonSpecificato));
 
             BusinessValidation.ValidationNotNull(response.GetAssertion()?.GetAttributeStatement(), new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.NotSpecified, ErrorFields.Assertion), SpidErrorCode.ResponseAssertionMancante));//non viene testata questa cosa, la mantengo come errore assetion mancante
-            BusinessValidation.ValidationCondition(() => response.GetAssertion().GetAttributeStatement()?.GetAttributes()?.Count() == 0, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.AttributeNotFound, SpidErrorCode.AssertionAttributeStatementNoAttribute));
+            BusinessValidation.ValidationCondition(() => (response.GetAssertion().GetAttributeStatement()?.GetAttributes()?.Count() ?? 0) == 0, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.AttributeNotFound, SpidErrorCode.AssertionAttributeStatementNoAttribute));
             BusinessValidation.ValidationCondition(() => response.GetAssertion().GetAttributeStatement()?.GetAttributes()?.Any(a => a.AttributeValue == null) ?? false, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.AttributeNotFound, SpidErrorCode.AssertionAttributeStatementNoAttribute));
 
             var listAttribute = new List<string>
@@ -342,7 +343,7 @@ namespace SPID.AspNetCore.Authentication.Saml
             BusinessValidation.ValidationNotNullNotWhitespace(response.GetAssertion().ID, new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.Missing, ErrorFields.ID), SpidErrorCode.AssertionIdNonSpec));
             BusinessValidation.ValidationCondition(() => response.GetAssertion().Version != SamlConst.Version, new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.DifferentFrom, ErrorFields.Version, SamlConst.Version), SpidErrorCode.AssertionVersionNoDue));
 
-            BusinessValidation.ValidationCondition(() => response.GetAssertion().IssueInstant == null, new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.NotSpecified, ErrorFields.IssueInstant), SpidErrorCode.AssertionIssueInstantNonSpec));
+            BusinessValidation.ValidationCondition(() => response.GetAssertion().IssueInstant == default, new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.Missing, ErrorFields.IssueInstant), SpidErrorCode.AssertionIssueInstantMancante));
             DateTimeOffset assertionIssueIstant = response.GetAssertion().IssueInstant;
 
             BusinessValidation.ValidationCondition(() => assertionIssueIstant > issueIstantRequest.AddMinutes(10), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.IssueIstantAssertionGreaterThanRequest, SpidErrorCode.AssertionIssueInstantPostRequest));
@@ -371,7 +372,6 @@ namespace SPID.AspNetCore.Authentication.Saml
             BusinessValidation.ValidationNotNullNotWhitespace(response.GetAssertion().Subject.GetSubjectConfirmation().SubjectConfirmationData.InResponseTo, new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.Missing, ErrorFields.InResponseTo), SpidErrorCode.AssertionSubjectConfDataInResponseToMancante));
             BusinessValidation.ValidationCondition(() => !response.GetAssertion().Subject.GetSubjectConfirmation().SubjectConfirmationData.InResponseTo.Equals(request.ID), new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.ParameterNotValid, ErrorFields.InResponseTo), SpidErrorCode.AssertionSubjectConfDataInResponseToDiversoIDReq));
 
-            BusinessValidation.ValidationCondition(() => response.GetAssertion().Subject.GetSubjectConfirmation().SubjectConfirmationData.NotOnOrAfter == null, new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.NotSpecified, "Assertion.SubjectConfirmationData.NotOnOrAfter"), SpidErrorCode.AssertionSubjectConfDataNotOnOrAfterNonSpec));
             BusinessValidation.ValidationCondition(() => response.GetAssertion().Subject.GetSubjectConfirmation().SubjectConfirmationData.NotOnOrAfter == DateTime.MinValue, new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.Missing, "Assertion.SubjectConfirmationData.NotOnOrAfter"), SpidErrorCode.AssertionSubjectConfDataNotOnOrAfterMancante));
             DateTimeOffset notOnOrAfter = new DateTimeOffset(response.GetAssertion().Subject.GetSubjectConfirmation().SubjectConfirmationData.NotOnOrAfter);
             BusinessValidation.ValidationCondition(() => notOnOrAfter < DateTimeOffset.UtcNow, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.NotOnOrAfterLessThenRequest, SpidErrorCode.AssertionSubjectConfDataNotOnOrAfterPreResp));
@@ -393,7 +393,7 @@ namespace SPID.AspNetCore.Authentication.Saml
             BusinessValidation.ValidationNotNullNotWhitespace(response.GetAssertion().Conditions.NotBefore, new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.Missing, ErrorFields.NotBefore), SpidErrorCode.AssertionConditionNotBeforeMancante));
             DateTimeOffset notBefore = SamlDefaultSettings.ParseExact(response.GetAssertion().Conditions.NotBefore, "Assertion.Conditions.NotBefore");
 
-            BusinessValidation.ValidationCondition(() => notBefore > DateTimeOffset.UtcNow, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.NotBeforeGreaterThenRequest, SpidErrorCode.AssertionConditionNotBeforeSuccResponse));
+            BusinessValidation.ValidationCondition(() => notBefore > DateTimeOffset.UtcNow.Add(clockSkewTolerance), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.NotBeforeGreaterThenRequest, SpidErrorCode.AssertionConditionNotBeforeSuccResponse));
 
             BusinessValidation.ValidationCondition(() => response.GetAssertion().Conditions.GetAudienceRestriction() == null, new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.Missing, "Assertion.Conditions.AudienceRestriction"), SpidErrorCode.AssertionConditionAudienceRestrictionMancante));
             BusinessValidation.ValidationNotNullNotWhitespace(response.GetAssertion().Conditions.GetAudienceRestriction().Audience?.First(), new SpidException(ErrorLocalization.GenericMessage, string.Format(ErrorLocalization.Missing, ErrorFields.Audience), SpidErrorCode.AssertionAudienceRestrictionAudienceMancante));
@@ -517,12 +517,14 @@ namespace SPID.AspNetCore.Authentication.Saml
         /// <param name="response"></param>
         /// <param name="request"></param>
         /// <returns>True if valid, false otherwise</returns>
-        public static bool ValidateLogoutResponse(LogoutResponseType response, LogoutRequestType request, string serializedResponse)
+        public static bool ValidateLogoutResponse(LogoutResponseType response, LogoutRequestType request, string serializedResponse, IdentityProvider identityProvider, SignatureValidationOptions signatureValidationOptions = null)
         {
-            var xmlDoc = new XmlDocument() { PreserveWhitespace = true };
-            xmlDoc.LoadXml(serializedResponse);
+            var xmlDoc = XmlHelpers.LoadXmlSecure(serializedResponse);
 
-            BusinessValidation.ValidationCondition(() => !XmlHelpers.VerifySignature(xmlDoc), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
+            // the signature must be verified against the certificates of the identity provider, not against the key embedded in the message
+            BusinessValidation.ValidationNotNull(identityProvider, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
+            BusinessValidation.ValidationCondition(() => !string.Equals(response.Issuer?.Value, identityProvider.EntityId, StringComparison.OrdinalIgnoreCase), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.IssuerDifferentFromEntityId, SpidErrorCode.ResponseFirmaNonValida));
+            BusinessValidation.ValidationCondition(() => !XmlHelpers.VerifySignature(xmlDoc, identityProvider, signatureValidationOptions), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
 
             return (response.InResponseTo == request.ID);
         }
@@ -586,7 +588,8 @@ namespace SPID.AspNetCore.Authentication.Saml
         {
             var serializer = serializers[typeof(T)];
             using var stringReader = new StringReader(message);
-            return serializer.Deserialize(stringReader) as T;
+            using var xmlReader = XmlReader.Create(stringReader, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            return serializer.Deserialize(xmlReader) as T;
         }
 
         private class ErrorFields

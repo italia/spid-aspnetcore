@@ -18,7 +18,7 @@
     },
     "SPID.AspNetCore.WebApp": {
       "commandName": "Project",
-      "dotnetRunMessages": "true",
+      "dotnetRunMessages": true,
       "launchBrowser": true,
       "launchUrl": "https://localhost:5001/",
       "applicationUrl": "https://localhost:5001;http://localhost:5000",

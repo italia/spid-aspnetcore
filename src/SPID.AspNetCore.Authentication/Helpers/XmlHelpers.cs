@@ -76,12 +76,18 @@ namespace SPID.AspNetCore.Authentication.Helpers
         /// <param name="signedDocument">The signed document.</param>
         /// <param name="xmlMetadata">The XML metadata.</param>
         /// <returns></returns>
-        internal static bool VerifySignature(XmlDocument signedDocument, IdentityProvider? identityProvider = null)
+        internal static bool VerifySignature(XmlDocument signedDocument, IdentityProvider? identityProvider = null, SignatureValidationOptions? options = null)
         {
             BusinessValidation.Argument(signedDocument, string.Format(ErrorLocalization.ParameterCantNullOrEmpty, nameof(signedDocument)));
+            options ??= new SignatureValidationOptions();
 
             try
             {
+                if (options.EnforceSignatureReferenceBinding && !HasValidSignatureStructure(signedDocument))
+                {
+                    return false;
+                }
+
                 XmlNodeList signatureNodes = signedDocument.GetElementsByTagName("Signature", SignedXml.XmlDsigNamespaceUrl);
 
                 if (signatureNodes.Count == 0)
@@ -92,12 +98,12 @@ namespace SPID.AspNetCore.Authentication.Helpers
                 if (identityProvider is not null)
                 {
                     return identityProvider.X509SigningCertificates
-                        .Any(certificate => VerifyAllSignatures(signedDocument, signatureNodes, new X509Certificate2(Convert.FromBase64String(certificate))));
+                        .Any(certificate => VerifyAllSignatures(signedDocument, signatureNodes, options, X509Helpers.LoadCertificate(Convert.FromBase64String(certificate))));
                 }
                 else
                 {
 
-                    return VerifyAllSignatures(signedDocument, signatureNodes);
+                    return VerifyAllSignatures(signedDocument, signatureNodes, options);
                 }
             }
             catch (Exception)
@@ -106,19 +112,129 @@ namespace SPID.AspNetCore.Authentication.Helpers
             }
         }
 
-        private static bool VerifyAllSignatures(XmlDocument signedDocument, XmlNodeList signatureNodes, X509Certificate2? publicMetadataCert = null)
+        private static bool VerifyAllSignatures(XmlDocument signedDocument, XmlNodeList signatureNodes, SignatureValidationOptions options, X509Certificate2? publicMetadataCert = null)
         {
             bool internalResult = true;
             foreach (var signatureNode in signatureNodes)
             {
                 SignedXml signedXml = new(signedDocument);
                 signedXml.LoadXml((XmlElement)signatureNode);
+                if (!UsesAllowedAlgorithms(signedXml, options))
+                {
+                    return false;
+                }
                 internalResult &= publicMetadataCert is null
                     ? signedXml.CheckSignature()
                     : signedXml.CheckSignature(publicMetadataCert, true);
             }
 
             return internalResult;
+        }
+
+        /// <summary>
+        /// Loads an XML message received from a remote party. DTDs are prohibited and no external resource is resolved,
+        /// as SAML messages must not contain a DOCTYPE (protection from entity expansion and XXE attacks).
+        /// </summary>
+        internal static XmlDocument LoadXmlSecure(string xml)
+        {
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null
+            };
+            using var stringReader = new System.IO.StringReader(xml);
+            using var xmlReader = XmlReader.Create(stringReader, settings);
+            var doc = new XmlDocument() { PreserveWhitespace = true, XmlResolver = null };
+            doc.Load(xmlReader);
+            return doc;
+        }
+
+        private const string SamlAssertionNamespace = "urn:oasis:names:tc:SAML:2.0:assertion";
+
+        /// <summary>
+        /// Checks that the signature uses only the algorithms allowed by the options.
+        /// </summary>
+        private static bool UsesAllowedAlgorithms(SignedXml signedXml, SignatureValidationOptions options)
+        {
+            if (!options.AllowedSignatureAlgorithms.Contains(signedXml.SignatureMethod ?? string.Empty))
+                return false;
+
+            foreach (Reference reference in signedXml.SignedInfo.References)
+            {
+                if (!options.AllowedDigestAlgorithms.Contains(reference.DigestMethod ?? string.Empty))
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Checks the structure of the signatures of a SAML message (protection from XML signature wrapping):
+        /// every Assertion must be a direct child of the root element and carry a signature that is its direct child and references its ID; there
+        /// are no other signatures; the IDs referenced are unique in the document.
+        /// </summary>
+        private static bool HasValidSignatureStructure(XmlDocument document)
+        {
+            var root = document.DocumentElement;
+            if (root is null)
+                return false;
+
+            var signatures = document.GetElementsByTagName("Signature", SignedXml.XmlDsigNamespaceUrl).Cast<XmlElement>().ToList();
+            if (signatures.Count == 0)
+                return false;
+
+            var signedElements = new System.Collections.Generic.HashSet<XmlElement>();
+            foreach (var signature in signatures)
+            {
+                if (signature.ParentNode is not XmlElement parent)
+                    return false;
+
+                var isRoot = ReferenceEquals(parent, root);
+                var isAssertion = parent.LocalName == "Assertion"
+                    && parent.NamespaceURI == SamlAssertionNamespace
+                    && ReferenceEquals(parent.ParentNode, root);
+                if (!isRoot && !isAssertion)
+                    return false;
+
+                // one signature per signed element
+                if (!signedElements.Add(parent))
+                    return false;
+
+                var id = parent.GetAttribute("ID");
+                if (string.IsNullOrEmpty(id))
+                    return false;
+
+                // exactly one Reference, pointing to the parent element
+                var references = signature.ChildNodes.Cast<XmlNode>()
+                    .OfType<XmlElement>()
+                    .Where(e => e.LocalName == "SignedInfo" && e.NamespaceURI == SignedXml.XmlDsigNamespaceUrl)
+                    .SelectMany(e => e.ChildNodes.Cast<XmlNode>().OfType<XmlElement>())
+                    .Where(e => e.LocalName == "Reference" && e.NamespaceURI == SignedXml.XmlDsigNamespaceUrl)
+                    .ToList();
+                if (references.Count != 1 || references[0].GetAttribute("URI") != "#" + id)
+                    return false;
+
+                // the ID must not be used by any other element (also with the other spellings recognized by SignedXml)
+                var count = 0;
+                foreach (XmlElement element in document.GetElementsByTagName("*"))
+                {
+                    if (element.GetAttribute("ID") == id || element.GetAttribute("Id") == id || element.GetAttribute("id") == id)
+                        count++;
+                }
+                if (count != 1)
+                    return false;
+            }
+
+            // every Assertion must be a direct child of the root and signed
+            var assertions = document.GetElementsByTagName("Assertion", SamlAssertionNamespace);
+            foreach (XmlElement assertion in assertions)
+            {
+                if (!ReferenceEquals(assertion.ParentNode, root) || !signedElements.Contains(assertion))
+                    return false;
+            }
+
+            // a message without assertions (e.g. LogoutResponse) must be signed on the root
+            return assertions.Count > 0 || signedElements.Contains(root);
         }
 
         private static readonly ConcurrentDictionary<Type, XmlSerializer> serializers = new();

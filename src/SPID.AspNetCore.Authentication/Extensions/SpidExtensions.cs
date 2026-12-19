@@ -55,6 +55,7 @@ namespace SPID.AspNetCore.Authentication
         public static AuthenticationBuilder AddSpid(this AuthenticationBuilder builder, string authenticationScheme, string displayName, Action<SpidOptions> configureOptions)
         {
             builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<SpidOptions>, SpidPostConfigureOptions>());
+#pragma warning disable ASPDEPR006 // IActionContextAccessor: needed to build the IUrlHelper used by the tag helpers
             builder.Services.TryAdd(ServiceDescriptor.Singleton<IActionContextAccessor, ActionContextAccessor>());
             builder.Services.AddHttpClient("spid");
             builder.Services.TryAddScoped(factory =>
@@ -63,6 +64,7 @@ namespace SPID.AspNetCore.Authentication
                 var urlHelperFactory = factory.GetService<IUrlHelperFactory>();
                 return urlHelperFactory.GetUrlHelper(actionContext);
             });
+#pragma warning restore ASPDEPR006
             builder.Services.AddOptions<SpidOptions>().Configure(configureOptions);
             builder.Services.TryAddScoped<IServiceProvidersFactory, DefaultServiceProvidersFactory>();
             builder.Services.TryAddScoped<ILogHandler, DefaultLogHandler>();

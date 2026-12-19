@@ -1,0 +1,9 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- The code is warning-free: keep it so. Advisories of the NuGet audit (NU1901-NU1904) are reported but do not break the build. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+  </PropertyGroup>
+
+</Project>

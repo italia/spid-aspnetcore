@@ -28,10 +28,9 @@ namespace SPID.AspNetCore.Authentication
     internal class SpidHandler(IOptionsMonitor<SpidOptions> options,
             ILoggerFactory logger,
             UrlEncoder encoder,
-            ISystemClock clock,
             IHttpClientFactory httpClientFactory,
             ILogHandler logHandler)
-        : RemoteAuthenticationHandler<SpidOptions>(options, logger, encoder, clock), IAuthenticationSignOutHandler
+        : RemoteAuthenticationHandler<SpidOptions>(options, logger, encoder), IAuthenticationSignOutHandler
     {
         EventsHandler _eventsHandler;
         RequestHandler _requestGenerator;
@@ -92,7 +91,7 @@ namespace SPID.AspNetCore.Authentication
 
             // Select the Identity Provider
             var idpName = Request.Query["idpName"];
-            var idp = (await Options.GetIdentityProviders(httpClientFactory)).FirstOrDefault(x => x.Name == idpName);
+            var idp = (await Options.GetIdentityProviders(httpClientFactory, Context.RequestAborted)).FirstOrDefault(x => x.Name == idpName);
 
 
             var securityTokenCreatingContext = await _eventsHandler.HandleSecurityTokenCreatingContext(Context,
@@ -140,6 +139,12 @@ namespace SPID.AspNetCore.Authentication
             try
             {
                 (string id, message, string serializedResponse) = await ExtractInfoFromAuthenticationResponse();
+
+                if (message == null)
+                {
+                    // nothing to authenticate: the state of the request is not needed (and may not exist)
+                    return await ValidateAuthenticationResponse(null, null, properties, null, null);
+                }
 
                 properties.Load(Request, Options.StateDataFormat);
 
@@ -204,7 +209,7 @@ namespace SPID.AspNetCore.Authentication
             var subjectNameId = properties.GetSubjectNameId();
             var sessionIndex = properties.GetSessionIndex();
 
-            var idp = (await Options.GetIdentityProviders(httpClientFactory)).FirstOrDefault(i => i.Name == idpName);
+            var idp = (await Options.GetIdentityProviders(httpClientFactory, Context.RequestAborted)).FirstOrDefault(i => i.Name == idpName);
 
             var securityTokenCreatingContext = await _eventsHandler.HandleSecurityTokenCreatingContext(Context,
                 Scheme,
@@ -247,7 +252,10 @@ namespace SPID.AspNetCore.Authentication
 
             var logoutRequest = requestProperties.GetLogoutRequest();
 
-            var validSignOut = ValidateSignOutResponse(message, logoutRequest, serializedResponse);
+            var idpName = requestProperties.GetIdentityProviderName();
+            var idp = (await Options.GetIdentityProviders(httpClientFactory, Context.RequestAborted)).FirstOrDefault(x => x.Name == idpName);
+
+            var validSignOut = ValidateSignOutResponse(message, logoutRequest, serializedResponse, idp);
             if (!validSignOut)
                 return false;
 
@@ -290,9 +298,9 @@ namespace SPID.AspNetCore.Authentication
                 return HandleRequestResult.Fail("Unsolicited logins are not allowed.");
             }
 
-            var idp = (await Options.GetIdentityProviders(httpClientFactory)).FirstOrDefault(x => x.Name == idpName);
+            var idp = (await Options.GetIdentityProviders(httpClientFactory, Context.RequestAborted)).FirstOrDefault(x => x.Name == idpName);
 
-            response.ValidateAuthnResponse(request, idp, serializedResponse);
+            response.ValidateAuthnResponse(request, idp, serializedResponse, TimeSpan.FromSeconds(Options.ClockSkewToleranceInSeconds), Options.SignatureValidation);
             return null;
         }
 
@@ -488,9 +496,9 @@ namespace SPID.AspNetCore.Authentication
             return reader.ReadToEnd();
         }
 
-        private bool ValidateSignOutResponse(LogoutResponseType response, LogoutRequestType request, string serializedResponse)
+        private bool ValidateSignOutResponse(LogoutResponseType response, LogoutRequestType request, string serializedResponse, IdentityProvider identityProvider)
         {
-            var valid = response.Status.StatusCode.Value == SamlConst.Success && SamlHandler.ValidateLogoutResponse(response, request, serializedResponse);
+            var valid = response.Status.StatusCode.Value == SamlConst.Success && SamlHandler.ValidateLogoutResponse(response, request, serializedResponse, identityProvider, Options.SignatureValidation);
             if (valid)
             {
                 return true;
@@ -729,7 +737,13 @@ namespace SPID.AspNetCore.Authentication
             => properties.Items["LogoutRequest"] = SamlHandler.SerializeMessage(request);
 
         public static LogoutRequestType GetLogoutRequest(this AuthenticationProperties properties)
-            => SamlHandler.DeserializeMessage<LogoutRequestType>(properties.Items["LogoutRequest"]);
+            => SamlHandler.DeserializeMessage<LogoutRequestType>(GetRequiredItem(properties, "LogoutRequest"));
+
+        private static string GetRequiredItem(AuthenticationProperties properties, string key)
+        {
+            BusinessValidation.ValidationCondition(() => !properties.Items.TryGetValue(key, out var value) || string.IsNullOrEmpty(value), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.SpidPropertiesNotFound, SpidErrorCode.SpidPropertiesNotFound));
+            return properties.Items[key];
+        }
 
         public static void SetSubjectNameId(this AuthenticationProperties properties, string subjectNameId)
             => properties.Items["subjectNameId"] = subjectNameId;

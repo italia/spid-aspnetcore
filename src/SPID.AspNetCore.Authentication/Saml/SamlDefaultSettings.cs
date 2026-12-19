@@ -22,7 +22,8 @@ namespace SPID.AspNetCore.Authentication.Saml
                 || DateTime.TryParseExact(s, DateTimeMillisecondsFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out result)))
             {
                 throw new SpidException(string.Format(ErrorLocalization.ParameterNotValid, fieldName));
-            };
+            }
+            ;
             return result;
         }
 

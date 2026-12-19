@@ -116,6 +116,16 @@ namespace SPID.AspNetCore.Authentication.Models
         public int IdpMetadataCacheDurationInMinutes { get; set; }
 
         /// <summary>
+        /// Tolerance, in seconds, applied to the Assertion Conditions NotBefore validation. Defaults to 10.
+        /// </summary>
+        public int ClockSkewToleranceInSeconds { get; set; } = 10;
+
+        /// <summary>
+        /// Gets or sets the options for the validation of the XML signatures (accepted algorithms and structure checks).
+        /// </summary>
+        public SignatureValidationOptions SignatureValidation { get; set; } = new SignatureValidationOptions();
+
+        /// <summary>
         /// Gets or sets the IdentityProviders Registry URL.
         /// </summary>
         /// <value>

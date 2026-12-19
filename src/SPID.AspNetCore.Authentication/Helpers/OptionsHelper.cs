@@ -28,6 +28,8 @@ namespace SPID.AspNetCore.Authentication.Helpers
                 SkipUnrecognizedRequests = section.GetValue<bool?>("SkipUnrecognizedRequests") ?? true,
                 CacheIdpMetadata = section.GetValue<bool?>("CacheIdpMetadata") ?? true,
                 IdpMetadataCacheDurationInMinutes = section.GetValue<int?>("IdpMetadataCacheDurationInMinutes") ?? 1440,
+                ClockSkewToleranceInSeconds = section.GetValue<int?>("ClockSkewToleranceInSeconds") ?? 10,
+                SignatureValidation = ReadSignatureValidation(section),
                 RandomIdentityProvidersOrder = section.GetValue<bool?>("RandomIdentityProvidersOrder") ?? false,
                 SecurityLevel = section.GetValue<int?>("SecurityLevel") ?? 2
             };
@@ -137,6 +139,22 @@ namespace SPID.AspNetCore.Authentication.Helpers
             options.IdPRegistryURL = createdOptions.IdPRegistryURL;
             options.RequestMethod = createdOptions.RequestMethod;
             options.DefaultLanguage = createdOptions.DefaultLanguage;
+        }
+        private static SignatureValidationOptions ReadSignatureValidation(IConfigurationSection section)
+        {
+            var result = new SignatureValidationOptions();
+            var validationSection = section.GetSection("SignatureValidation");
+
+            var signatureAlgorithms = validationSection.GetSection("AllowedSignatureAlgorithms").Get<string[]>();
+            if (signatureAlgorithms is { Length: > 0 })
+                result.AllowedSignatureAlgorithms = new System.Collections.Generic.List<string>(signatureAlgorithms);
+
+            var digestAlgorithms = validationSection.GetSection("AllowedDigestAlgorithms").Get<string[]>();
+            if (digestAlgorithms is { Length: > 0 })
+                result.AllowedDigestAlgorithms = new System.Collections.Generic.List<string>(digestAlgorithms);
+
+            result.EnforceSignatureReferenceBinding = validationSection.GetValue<bool?>("EnforceSignatureReferenceBinding") ?? true;
+            return result;
         }
     }
 }
