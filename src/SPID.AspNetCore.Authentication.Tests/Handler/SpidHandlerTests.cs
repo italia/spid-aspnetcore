@@ -92,6 +92,19 @@ public class SpidHandlerTests
     }
 
     [Fact]
+    public async Task State_cookie_is_not_readable_by_scripts()
+    {
+        await using var host = await SpidTestHost.StartAsync();
+
+        var challenge = await host.GetAsync("/login?idpName=TestIdp");
+
+        var cookie = Assert.Single(challenge.Headers.GetValues("Set-Cookie"), c => c.StartsWith("Spid.Properties=", StringComparison.Ordinal));
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=none", cookie, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Response_without_the_state_cookie_is_rejected()
     {
         await using var host = await SpidTestHost.StartAsync();

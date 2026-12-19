@@ -768,7 +768,9 @@ namespace SPID.AspNetCore.Authentication
                 new CookieOptions()
                 {
                     SameSite = SameSiteMode.None,
-                    Secure = true
+                    Secure = true,
+                    // the cookie is only read by the server, when the IdP posts the response back: scripts must not see it
+                    HttpOnly = true
                 });
 
         public static void Load(this AuthenticationProperties properties, HttpRequest request, ISecureDataFormat<AuthenticationProperties> encryptor)

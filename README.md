@@ -494,6 +494,7 @@ La versione 4.0.0 introduce le seguenti modifiche, alcune delle quali non retroc
   ```json
   "ClockSkewToleranceInSeconds": 10 // opzionale, se omesso il default è 10
   ```
+- **Cookie di stato**: il cookie `Spid.Properties` è ora emesso con `HttpOnly` (oltre a `Secure` e `SameSite=None`): è letto solo dal server quando l'IdP rimanda la risposta, quindi non è più accessibile da JavaScript. Eventuali workaround che lo leggono o lo cancellano via script non funzionano più.
 - **Caricamento dei certificati**: su .NET 9 e successivi i certificati PKCS#12 vengono caricati con `X509CertificateLoader` e senza persistere la chiave privata, evitando l'errore `CryptographicException: Keyset does not exist`. Su .NET 8 il comportamento è invariato.
 - **Metadata degli aggregatori privati**: il contatto `billing` non riporta più l'attributo `spid:entityType`, in conformità all'Avviso AgID n. 19 (l'attributo è previsto solo per i contatti con `contactType` `other`).
 - **Sicurezza**: la firma della `LogoutResponse` viene verificata con i certificati dell'IdP (prima veniva usata la chiave inclusa nel messaggio) e `SamlHandler.ValidateLogoutResponse` richiede quindi anche l'`IdentityProvider`. Le firme con algoritmi deboli (SHA-1 e inferiori) vengono rifiutate: sono accettati RSA con SHA-256, SHA-384 e SHA-512. I messaggi XML contenenti un `DOCTYPE` non vengono più elaborati.
