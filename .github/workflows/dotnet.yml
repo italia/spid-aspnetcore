@@ -140,10 +140,15 @@ jobs:
           sleep 1
         done
         echo "The application did not start"; cat ${{ github.workspace }}/webapp.log; exit 1
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
     - name: Install dependencies
       run: |
-        sudo apt-get update
-        sudo apt-get install -y libxml2-dev libxmlsec1-dev libxmlsec1-openssl xmlsec1 python3-venv python3-pip pkg-config
+        sudo apt-get -o Acquire::Retries=3 update
+        sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends xmlsec1 libxmlsec1-openssl libxml2-dev libxmlsec1-dev pkg-config || {
+          echo "::group::apt diagnostics"; cat /etc/os-release; apt-cache policy xmlsec1 libxmlsec1-dev libxml2-dev pkg-config; echo "::endgroup::"; exit 1; }
     - name: Install spid-sp-test
       run: |
         python3 -m venv "$RUNNER_TEMP/venv"
