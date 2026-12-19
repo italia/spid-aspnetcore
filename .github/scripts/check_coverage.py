@@ -12,7 +12,7 @@ def main() -> int:
     directory = pathlib.Path(sys.argv[1])
     threshold = float(sys.argv[2])
 
-    reports = sorted(directory.rglob("*cobertura.xml"))
+    reports = sorted(directory.glob("*cobertura.xml"))
     if not reports:
         print(f"No coverage report found in {directory}")
         return 1
