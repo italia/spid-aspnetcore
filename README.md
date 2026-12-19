@@ -140,7 +140,11 @@ In particolare è possibile aggiungere alla configurazione una sezione 'Spid' ch
     "RequestMethod": "Post",
     "IdPRegistryURL": "https://registry.spid.gov.it/entities-idp?&output=json", // opzionale, indica l'indirizzo da cui viene fatto il download dei metadata degli IdP, se omesso il default è il valore indicato
     "CacheIdpMetadata": true, // opzionale, abilita il caching statico del download dei metadata degli IdP dal registry, se omesso il default è true
-    "IdpMetadataCacheDurationInMinutes": 1440 // opzionale, indica la durata della cache statica dei metadata degli IdP, se omesso il default è 1440
+    "IdpMetadataCacheDurationInMinutes": 1440, // opzionale, indica la durata della cache statica dei metadata degli IdP, se omesso il default è 1440
+    "ClockSkewToleranceInSeconds": 10, // opzionale, tolleranza in secondi sulla verifica di Assertion.Conditions.NotBefore, se omesso il default è 10
+    "SignatureValidation": { // opzionale, algoritmi di firma accettati e controllo della struttura delle firme (vedi sezione di upgrade 3.x → 4.x)
+      "EnforceSignatureReferenceBinding": true
+    }
   }
 ```
 La configurazione del certificato del SP avviene specificando nel campo `Source` uno tra i valori `Store/File/Raw/None` (nel caso di `None` non verrà caricato un certificato durante lo startup, ma sarà necessario fornirne uno a runtime, tramite l'uso dei `CustomSpidEvents`, che verranno presentati più nel dettaglio nella sezione successiva) e compilando opportunamente la sezione corrispondente al valore specificato. Le sezioni non usate (quelle cioè corrispondenti agli altri valori) potranno essere tranquillamente eliminate dal file di configurazione, dal momento che non verranno lette.
@@ -474,13 +478,37 @@ Se la WebApp utilizza Bootstrap, è necessario aggiungere la seguente classe al 
 All'interno della cartella `samples` è possibile trovare alcune implementazioni esemplificative di webapp che fanno uso della libreria:
 
 - 1_SimpleSPWebApp: semplice webapp AspNetCore MVC che utilizza Spid come sistema di login esterno
-- 2_IdentityServer: implementazione di una istanza di IdentityServer4 (che fa da IAM proxy OIDC verso Spid) che utilizza Spid come sistema di login esterna, e una webapp MVC federata con l'istanza di IdentityServer4
 - 3_RazorPages: semplice webapp AspNetCore con RazorPages che utilizza Spid come sistema di login esterno
 
 Questi esempi sono solo esemplificativi dell'integrazione con la libreria, non devono essere utilizzati "as-is" in ambienti di produzione.
 
 # Compliance
 La libreria è stata oggetto di collaudo da parte di AGID, sia per soluzioni come ServiceProvider che come Aggregatore, ha superato tutti i test di [spid-sp-test](https://github.com/italia/spid-sp-test) (che è integrata in CI, è possibile vedere i log nelle actions), ed è compliant con le direttive specificate negli avvisi SPID.
+
+# Upgrade dalla versione 3.x alla 4.x
+La versione 4.0.0 introduce le seguenti modifiche, alcune delle quali non retrocompatibili:
+
+- **Framework supportati**: `net11.0`, `net10.0`, `net9.0` e `net8.0`. Sono stati rimossi `net7.0` e `net6.0`, non più supportati da Microsoft: chi li utilizza deve restare sulla versione 3.x oppure migrare a un framework supportato.
+- **Firme dei metodi**: `SpidOptions.GetIdentityProviders` accetta ora un `CancellationToken` opzionale, e `SamlHandler.ValidateAuthnResponse` un parametro opzionale `clockSkewTolerance`. Le chiamate esistenti compilano senza modifiche, ma le applicazioni già compilate che li invocano direttamente vanno ricompilate.
+- **Nuova opzione `ClockSkewToleranceInSeconds`** (default `10`): tolleranza, in secondi, applicata alla verifica che `Assertion.Conditions.NotBefore` non sia nel futuro, per assorbire piccole differenze di orologio tra IdP e Service Provider. Con `0` la tolleranza è disattivata. Può essere indicata nella sezione di settings insieme alle altre opzioni, ad esempio:
+  ```json
+  "ClockSkewToleranceInSeconds": 10 // opzionale, se omesso il default è 10
+  ```
+- **Caricamento dei certificati**: su .NET 9 e successivi i certificati PKCS#12 vengono caricati con `X509CertificateLoader` e senza persistere la chiave privata, evitando l'errore `CryptographicException: Keyset does not exist`. Su .NET 8 il comportamento è invariato.
+- **Metadata degli aggregatori privati**: il contatto `billing` non riporta più l'attributo `spid:entityType`, in conformità all'Avviso AgID n. 19 (l'attributo è previsto solo per i contatti con `contactType` `other`).
+- **Sicurezza**: la firma della `LogoutResponse` viene verificata con i certificati dell'IdP (prima veniva usata la chiave inclusa nel messaggio) e `SamlHandler.ValidateLogoutResponse` richiede quindi anche l'`IdentityProvider`. Le firme con algoritmi deboli (SHA-1 e inferiori) vengono rifiutate: sono accettati RSA con SHA-256, SHA-384 e SHA-512. I messaggi XML contenenti un `DOCTYPE` non vengono più elaborati.
+- **Verifica delle firme (`SignatureValidation`)**: la verifica della firma controlla ora anche la struttura del messaggio, come difesa dagli attacchi di tipo *XML signature wrapping*: ogni `Assertion` deve essere figlia diretta dell'elemento radice e firmata con una firma che referenzia il proprio `ID`, non sono ammesse firme in altre posizioni e gli `ID` referenziati devono essere univoci; un messaggio senza `Assertion` (ad esempio la `LogoutResponse`) deve essere firmato sulla radice. Gli algoritmi accettati sono configurabili: di default RSA con SHA-256, SHA-384, SHA-512 e digest SHA-256/384/512. Per un IdP particolare è possibile estendere l'elenco (sconsigliato per gli algoritmi deboli) o disattivare il controllo di struttura:
+  ```json
+  "SignatureValidation": {
+    "AllowedSignatureAlgorithms": [ "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512" ], // opzionale
+    "AllowedDigestAlgorithms": [ "http://www.w3.org/2001/04/xmlenc#sha256" ], // opzionale
+    "EnforceSignatureReferenceBinding": true // opzionale, default true
+  }
+  ```
+  Le stesse opzioni sono disponibili nella proprietà `SignatureValidation` di `SpidOptions`.
+- **Esempi**: gli esempi sono ora su `net11.0` e fanno riferimento al progetto della libreria presente nel repository. L'esempio `2_IdentityServer` è stato rimosso, perché basato su IdentityServer4, non più mantenuto e con vulnerabilità note.
+- **Correzioni**: il metodo `GetIdentityProviders` non modifica più la lista degli IdP presente nelle opzioni (che cresceva a ogni chiamata), e l'assenza della `LogoutRequest` nel cookie di sessione genera una `SpidException` con codice `SpidPropertiesNotFound` invece di una `KeyNotFoundException`.
+- **Dipendenze**: aggiornate all'ultima versione disponibile per ciascun framework, inclusa `System.Security.Cryptography.Xml` (vulnerabilità note nelle versioni 8.0.2 e precedenti).
 
 # Upgrade dalla versione 2.x alla 3.x
 A partire dalla versione 3.0.0 è stato modificato l'insieme di eccezioni lanciate dalla libreria, con l'introduzione del tipo SpidException. Per il suo utilizzo e la sua gestione si rimanda alla [relativa sezione della documentazione](#error-handling).
@@ -503,3 +531,20 @@ E' stata aggiunta la possibilità di specificare un custom LogHandler, come ripo
 
 # Authors
 * [Daniele Giallonardo](https://github.com/danielegiallonardo) (maintainer) - [Stefano Mostarda](https://github.com/sm15455)
+
+## Test e conformità
+
+Il progetto `SPID.AspNetCore.Authentication.Tests` (xUnit v3 su Microsoft.Testing.Platform) esegue, senza strumenti esterni, i controlli di conformità del collaudo (metadata, AuthnRequest e Response, come in `spid-sp-test`) e i test dell'handler, su net8.0, net9.0, net10.0 e net11.0.
+
+```
+cd src
+dotnet test --solution SPID.AspNetCore.Authentication.slnx
+```
+
+Per la coverage (cobertura) del codice critico:
+
+```
+dotnet test --solution SPID.AspNetCore.Authentication.slnx --framework net10.0 --coverage --coverage-output-format cobertura --coverage-settings <percorso assoluto di SPID.AspNetCore.Authentication.Tests/coverage.config>
+```
+
+La pipeline GitHub esegue gli stessi test, verifica che la coverage sia almeno dell'80% e lancia `spid-sp-test` sul sample. La pubblicazione NuGet parte da un tag `vX.Y.Z` (workflow `publish.yml`).

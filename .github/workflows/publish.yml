@@ -1,0 +1,100 @@
+name: Publish NuGet package
+
+# A release is published when a tag "vX.Y.Z" is pushed (or a GitHub release is published for it).
+# The job runs in the "nuget" environment: configure there the required reviewers, so that nothing
+# reaches nuget.org without a manual approval.
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      push:
+        description: Push the package to nuget.org (otherwise the package is only built)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  pack:
+    name: Test and pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: |
+          8.x
+          9.x
+          10.x
+          11.x
+    - name: Read the version of the project
+      id: version
+      run: |
+        version=$(dotnet msbuild src/SPID.AspNetCore.Authentication/SPID.AspNetCore.Authentication.csproj -getProperty:Version | tr -d '[:space:]')
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "Version of the project: $version"
+    - name: Check that the tag matches the version of the project
+      if: startsWith(github.ref, 'refs/tags/v')
+      run: |
+        if [ "${GITHUB_REF_NAME#v}" != "${{ steps.version.outputs.version }}" ]; then
+          echo "The tag ${GITHUB_REF_NAME} does not match the version ${{ steps.version.outputs.version }} of the project"
+          exit 1
+        fi
+    - name: Restore dependencies
+      run: dotnet restore
+      working-directory: src
+    - name: Build
+      run: dotnet build --no-restore -c Release
+      working-directory: src
+    - name: Test (all target frameworks)
+      run: dotnet test --solution SPID.AspNetCore.Authentication.slnx --no-build -c Release
+      working-directory: src
+    - name: Pack
+      run: dotnet pack src/SPID.AspNetCore.Authentication/SPID.AspNetCore.Authentication.csproj --no-build -c Release -o ${{ github.workspace }}/nupkg
+    - name: Upload the package
+      uses: actions/upload-artifact@v4
+      with:
+        name: nupkg
+        path: nupkg/*
+        if-no-files-found: error
+
+  publish:
+    name: Publish to nuget.org
+    needs: pack
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.push
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write   # Trusted Publishing (OIDC) on nuget.org
+
+    steps:
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.x
+    - uses: actions/download-artifact@v4
+      with:
+        name: nupkg
+        path: nupkg
+    # Trusted Publishing: no long-lived API key is stored. Configure the policy on nuget.org for this repository,
+    # workflow (publish.yml) and environment (nuget), and set the NUGET_USER secret (the nuget.org profile name).
+    - name: NuGet login (OIDC)
+      id: login
+      uses: NuGet/login@v1
+      with:
+        user: ${{ secrets.NUGET_USER }}
+    - name: Push
+      run: dotnet nuget push "nupkg/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
