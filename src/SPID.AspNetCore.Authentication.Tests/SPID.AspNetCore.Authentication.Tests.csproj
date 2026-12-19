@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0;net9.0;net8.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>SPID.AspNetCore.Authentication.Tests</RootNamespace>
+    <!-- the library exposes XmlSerializer generated types with obsolete members: keep the output readable -->
+    <!-- xUnit1051: the tests run in memory and are short, they do not need to be cancelled -->
+    <NoWarn>$(NoWarn);CS8632;CS0618;CS1591;NU1510;xUnit1051</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
+  </ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.AspNetCore.TestHost" />
+	</ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the schemas of the library are used to validate the generated metadata -->
+    <None Include="..\SPID.AspNetCore.Authentication\Saml\xsd\*.xsd" Link="xsd\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SPID.AspNetCore.Authentication\SPID.AspNetCore.Authentication.csproj" />
+  </ItemGroup>
+
+</Project>
