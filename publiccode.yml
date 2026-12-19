@@ -1,0 +1,50 @@
+# Scheda del software per il Catalogo di Developers Italia (https://developers.italia.it)
+# Software open source di terze parti: non c'e' un'amministrazione titolare, quindi non si indica codiceIPA.
+publiccodeYmlVersion: "1"
+
+name: SPID.AspNetCore.Authentication
+url: https://github.com/italia/spid-aspnetcore.git
+landingURL: https://github.com/italia/spid-aspnetcore
+softwareVersion: "4.0.0"
+softwareType: library
+platforms:
+  - web
+  - linux
+  - windows
+  - mac
+developmentStatus: stable
+
+description:
+  it:
+    localisedName: SPID.AspNetCore.Authentication
+    shortDescription: Handler di autenticazione ASP.NET Core per SPID (Sistema Pubblico di Identità Digitale)
+    longDescription: >
+      Implementazione di un RemoteAuthenticationHandler di ASP.NET Core per SPID. Permette a una web app ASP.NET Core di operare come Service Provider SPID (anche aggregatore pubblico e privato), generando il metadata, le richieste di autenticazione e di logout e validando le risposte degli Identity Provider secondo le regole tecniche AgID. Distribuita come pacchetto NuGet.
+    documentation: https://github.com/italia/spid-aspnetcore#readme
+    features:
+      - Generazione del metadata del Service Provider (profili spid-sp-public, spid-sp-private e aggregatori)
+      - AuthnRequest e LogoutRequest con binding HTTP-POST e HTTP-Redirect
+      - Validazione delle risposte, delle asserzioni e delle firme
+      - Supporto a .NET 8, 9, 10 e 11
+      - Suite di test di conformità eseguita in pipeline
+
+legal:
+  license: MIT
+  mainCopyrightOwner: Daniele Giallonardo
+
+maintenance:
+  type: community
+  contacts:
+    - name: Daniele Giallonardo
+
+localisation:
+  localisationReady: false
+  availableLanguages:
+    - it
+
+categories:
+  - identity-management
+
+intendedAudience:
+  countries:
+    - IT
