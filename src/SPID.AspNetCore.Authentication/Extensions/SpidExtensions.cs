@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using SPID.AspNetCore.Authentication.Events;
 using SPID.AspNetCore.Authentication.Extensions;
@@ -58,6 +59,9 @@ namespace SPID.AspNetCore.Authentication
 #pragma warning disable ASPDEPR006 // IActionContextAccessor: needed to build the IUrlHelper used by the tag helpers
             builder.Services.TryAdd(ServiceDescriptor.Singleton<IActionContextAccessor, ActionContextAccessor>());
             builder.Services.AddHttpClient("spid");
+            builder.Services.TryAddSingleton(TimeProvider.System);
+            builder.Services.TryAddSingleton<IdPRegistryCache>();
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, IdPRegistryRefreshService>());
             builder.Services.TryAddScoped(factory =>
             {
                 var actionContext = factory.GetService<IActionContextAccessor>().ActionContext;

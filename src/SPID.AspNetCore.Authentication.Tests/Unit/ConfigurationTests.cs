@@ -60,6 +60,7 @@ public class ConfigurationTests : IDisposable
             ["Spid:SkipUnrecognizedRequests"] = "false",
             ["Spid:CacheIdpMetadata"] = "false",
             ["Spid:IdpMetadataCacheDurationInMinutes"] = "5",
+            ["Spid:IdpMetadataCacheFilePath"] = "/data/idps.json",
             ["Spid:ClockSkewToleranceInSeconds"] = "30",
             ["Spid:RandomIdentityProvidersOrder"] = "true",
             ["Spid:SecurityLevel"] = "3",
@@ -85,6 +86,7 @@ public class ConfigurationTests : IDisposable
         Assert.False(options.SkipUnrecognizedRequests);
         Assert.False(options.CacheIdpMetadata);
         Assert.Equal(5, options.IdpMetadataCacheDurationInMinutes);
+        Assert.Equal("/data/idps.json", options.IdpMetadataCacheFilePath);
         Assert.Equal(30, options.ClockSkewToleranceInSeconds);
         Assert.True(options.RandomIdentityProvidersOrder);
         Assert.Equal(3, options.SecurityLevel);

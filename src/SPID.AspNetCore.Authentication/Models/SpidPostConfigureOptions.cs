@@ -8,14 +8,17 @@ namespace SPID.AspNetCore.Authentication.Models
     internal sealed class SpidPostConfigureOptions : IPostConfigureOptions<SpidOptions>
     {
         private readonly IDataProtectionProvider _dp;
+        private readonly IdPRegistryCache _registryCache;
 
         /// <summary>
         /// 
         /// </summary>
         /// <param name="dataProtection"></param>
-        public SpidPostConfigureOptions(IDataProtectionProvider dataProtection)
+        /// <param name="registryCache"></param>
+        public SpidPostConfigureOptions(IDataProtectionProvider dataProtection, IdPRegistryCache registryCache)
         {
             _dp = dataProtection;
+            _registryCache = registryCache;
         }
 
         /// <summary>
@@ -26,6 +29,7 @@ namespace SPID.AspNetCore.Authentication.Models
         public void PostConfigure(string name, SpidOptions options)
         {
             options.DataProtectionProvider = options.DataProtectionProvider ?? _dp;
+            options.RegistryCache ??= _registryCache;
 
             if (string.IsNullOrEmpty(options.SignOutScheme))
             {

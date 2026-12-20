@@ -28,6 +28,7 @@ namespace SPID.AspNetCore.Authentication.Helpers
                 SkipUnrecognizedRequests = section.GetValue<bool?>("SkipUnrecognizedRequests") ?? true,
                 CacheIdpMetadata = section.GetValue<bool?>("CacheIdpMetadata") ?? true,
                 IdpMetadataCacheDurationInMinutes = section.GetValue<int?>("IdpMetadataCacheDurationInMinutes") ?? 1440,
+                IdpMetadataCacheFilePath = section.GetValue<string>("IdpMetadataCacheFilePath"),
                 ClockSkewToleranceInSeconds = section.GetValue<int?>("ClockSkewToleranceInSeconds") ?? 10,
                 SignatureValidation = ReadSignatureValidation(section),
                 RandomIdentityProvidersOrder = section.GetValue<bool?>("RandomIdentityProvidersOrder") ?? false,

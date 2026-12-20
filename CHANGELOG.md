@@ -3,6 +3,16 @@
 Tutte le modifiche rilevanti del progetto sono documentate in questo file.
 Il formato si basa su [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e il progetto adotta il [Versionamento Semantico](https://semver.org/lang/it/).
 
+## [4.1.0]
+
+### Corretto
+- La cache dell'elenco degli IdP del registro è ora condivisa da tutta l'applicazione (una voce per ogni `IdPRegistryURL`). Dalla 4.0.0 era un campo di istanza di `SpidOptions` e il tag helper `spid-providers`, che riceve opzioni nuove a ogni richiesta, scaricava il registro a ogni pagina.
+- Se il registro non risponde viene usato l'ultimo elenco valido, con un nuovo tentativo dopo circa un minuto, invece di far fallire login e pulsante. Una risposta vuota o non valida non sostituisce più l'elenco.
+
+### Aggiunto
+- Servizio in background (`IdPRegistryRefreshService`) che scarica l'elenco degli IdP all'avvio e lo aggiorna in anticipo (circa all'80% della durata della cache): le richieste leggono dalla memoria e non attendono il registro finché c'è un elenco, anche scaduto.
+- Opzione `IdpMetadataCacheFilePath`: file opzionale in cui viene salvato l'elenco degli IdP a ogni download. Al primo utilizzo dopo un riavvio l'elenco è letto dal file, senza attendere il registro, e subito verificato con il registro, che prevale. Il file è protetto con ASP.NET Core Data Protection: richiede chiavi persistenti e condivise tra le istanze, altrimenti viene ignorato.
+
 ## [4.0.1]
 
 ### Sicurezza

@@ -116,6 +116,11 @@ namespace SPID.AspNetCore.Authentication.Models
         public int IdpMetadataCacheDurationInMinutes { get; set; }
 
         /// <summary>
+        /// Path of an optional file used as an offline copy of the identity providers registry.
+        /// </summary>
+        public string IdpMetadataCacheFilePath { get; set; }
+
+        /// <summary>
         /// Tolerance, in seconds, applied to the Assertion Conditions NotBefore validation. Defaults to 10.
         /// </summary>
         public int ClockSkewToleranceInSeconds { get; set; } = 10;
