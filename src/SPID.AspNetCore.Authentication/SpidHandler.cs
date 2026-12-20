@@ -493,12 +493,28 @@ namespace SPID.AspNetCore.Authentication
             return (null, null);
         }
 
-        private static string DecompressString(string value)
+        /// <summary>
+        /// Maximum size (in bytes) of a SAML message received with the redirect binding, once decompressed. The messages are
+        /// inflated before any validation, so the size is limited to protect from decompression bombs.
+        /// </summary>
+        internal const int MaxDecompressedMessageSize = 1024 * 1024;
+
+        internal static string DecompressString(string value)
         {
             using MemoryStream output = new MemoryStream(Convert.FromBase64String(value));
             using DeflateStream stream = new DeflateStream(output, CompressionMode.Decompress);
-            using StreamReader reader = new StreamReader(stream, Encoding.UTF8);
-            return reader.ReadToEnd();
+            using MemoryStream result = new MemoryStream();
+            var buffer = new byte[16 * 1024];
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (result.Length + read > MaxDecompressedMessageSize)
+                {
+                    throw new InvalidDataException($"The SAML message exceeds the maximum size of {MaxDecompressedMessageSize} bytes once decompressed.");
+                }
+                result.Write(buffer, 0, read);
+            }
+            return Encoding.UTF8.GetString(result.GetBuffer(), 0, (int)result.Length);
         }
 
         private bool ValidateSignOutResponse(LogoutResponseType response, LogoutRequestType request, string serializedResponse, IdentityProvider identityProvider)
