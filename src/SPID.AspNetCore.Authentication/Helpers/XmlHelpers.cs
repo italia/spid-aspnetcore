@@ -3,6 +3,7 @@ using SPID.AspNetCore.Authentication.Models;
 using SPID.AspNetCore.Authentication.Resources;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -112,13 +113,46 @@ namespace SPID.AspNetCore.Authentication.Helpers
             }
         }
 
+        /// <summary>
+        /// Loads the signature in the SignedXml. Some tools (xmlsec1 with a template, for instance) leave the X509Certificate
+        /// of the KeyInfo empty, and SignedXml cannot load a signature that contains an empty certificate. That KeyInfo is not
+        /// needed when the signature is verified with the certificate of the identity provider, so it is detached from the
+        /// message only while the signature is read, and put back in its place before the digests are computed (the digest of
+        /// the Response includes the signature of the Assertion, KeyInfo included).
+        /// </summary>
+        private static void LoadSignature(SignedXml signedXml, XmlElement signatureElement)
+        {
+            var detached = new List<(XmlNode Parent, XmlNode? Next, XmlNode Node)>();
+            foreach (var keyInfo in signatureElement.ChildNodes.Cast<XmlNode>()
+                .OfType<XmlElement>()
+                .Where(e => e.LocalName == "KeyInfo" && e.NamespaceURI == SignedXml.XmlDsigNamespaceUrl)
+                .Where(e => e.GetElementsByTagName("X509Certificate", SignedXml.XmlDsigNamespaceUrl).Cast<XmlElement>().Any(c => string.IsNullOrWhiteSpace(c.InnerText)))
+                .ToList())
+            {
+                detached.Add((signatureElement, keyInfo.NextSibling, keyInfo));
+                signatureElement.RemoveChild(keyInfo);
+            }
+
+            try
+            {
+                signedXml.LoadXml(signatureElement);
+            }
+            finally
+            {
+                for (var i = detached.Count - 1; i >= 0; i--)
+                {
+                    detached[i].Parent.InsertBefore(detached[i].Node, detached[i].Next);
+                }
+            }
+        }
+
         private static bool VerifyAllSignatures(XmlDocument signedDocument, XmlNodeList signatureNodes, SignatureValidationOptions options, X509Certificate2? publicMetadataCert = null)
         {
             bool internalResult = true;
             foreach (var signatureNode in signatureNodes)
             {
                 SignedXml signedXml = new(signedDocument);
-                signedXml.LoadXml((XmlElement)signatureNode);
+                LoadSignature(signedXml, (XmlElement)signatureNode);
                 if (!UsesAllowedAlgorithms(signedXml, options))
                 {
                     return false;
