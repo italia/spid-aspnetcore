@@ -7,9 +7,13 @@ All'interno del repository è presente sia il codice della libreria (SPID.AspNet
 
 # Integrazione
 
+**Requisiti**: .NET 8, 9, 10 o 11 (`net8.0`, `net9.0`, `net10.0`, `net11.0`), ASP.NET Core. Per le versioni di .NET non più supportate usare la 3.x (vedi [Upgrade](#upgrade-dalla-versione-3x-alla-4x)).
+
 La libreria viene distribuita sotto forma di pacchetto NuGet, installabile tramite il comando
 
-`Install-Package SPID.AspNetCore.Authentication`
+`dotnet add package SPID.AspNetCore.Authentication`
+
+(oppure, da Package Manager Console, `Install-Package SPID.AspNetCore.Authentication`).
 
 A questo punto è sufficiente, all'interno dello `Startup.cs`, aggiungere le seguenti righe:
 
@@ -23,12 +27,49 @@ public void ConfigureServices(IServiceCollection services)
             o.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
             o.DefaultChallengeScheme = SpidDefaults.AuthenticationScheme;
         })
-        .AddSpid(Configuration, o => {
+        .AddSpid(o => {
             o.LoadFromConfiguration(Configuration);
         })
         .AddCookie();
 }
+
+public void Configure(IApplicationBuilder app)
+{
+    // ...
+    app.UseRouting();
+    app.UseAuthentication();   // obbligatorio, prima di UseAuthorization
+    app.UseAuthorization();
+
+    app.AddSpidSPMetadataEndpoints();   // espone i metadata dei Service Provider (vedi la sezione dedicata)
+
+    app.UseEndpoints(endpoints => endpoints.MapDefaultControllerRoute());
+}
 ```
+
+Con il modello di hosting minimale (`Program.cs`) le stesse chiamate si scrivono su `builder.Services` e su `app`:
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddControllersWithViews();
+builder.Services
+    .AddAuthentication(o => {
+        o.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        o.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        o.DefaultChallengeScheme = SpidDefaults.AuthenticationScheme;
+    })
+    .AddSpid(o => o.LoadFromConfiguration(builder.Configuration))
+    .AddCookie();
+
+var app = builder.Build();
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
+app.AddSpidSPMetadataEndpoints();
+app.MapDefaultControllerRoute();
+app.Run();
+```
+
+Se non servono opzioni aggiuntive è disponibile anche l'overload `.AddSpid(Configuration)`, che equivale a `.AddSpid(o => o.LoadFromConfiguration(Configuration))`.
 
 In questo modo vengono aggiunti i middleware necessari per la gestione delle richieste/risposte di login/logout da/verso SPID. Tali middleware aggiungono alla webapp gli endpoint `/signin-spid` e `/signout-spid` sui quali la libreria è in ascolto per interpretare le risposte rispettivamente di Login e Logout provenienti dagli IdentityProvider di spid. Tali endpoint, nella loro URL assoluta, e quindi comprensivi di schema e hostname (ad esempio `https://webapp.customdomain.it/signin-spid` e `https://webapp.customdomain.it/signout-spid`), devono essere indicati rispettivamente nei tag `AssertionConsumerService` e `SingleLogoutService` del metadata del SP.
 
@@ -57,7 +98,7 @@ Per renderizzare il pulsante è sufficiente aggiungere il seguente codice alla V
 
 Il TagHelper `spid-providers` si occuperà di generare automaticamente il codice HTML necessario per la renderizzazione della lista di IdentityProviders che è stata recuperata in automatico dallo SPID Registry in fase di startup. L'attributo `size` può essere valorizzato con i valori `Small, Medium, Large, ExtraLarge`.
 `<style spid></style>` e `<script spid></script>` invece rappresentano i TagHelper per la renderizzazione rispettivamente delle classi CSS e del codice JS necessari all'esecuzione del pulsante.
-Un esempio completo di webapp AspNetCore MVC che fa uso di questa libreria è presente all'interno di questo repository sotto la cartella `SPID.AspNetCore.Authentication/SPID.AspNetCore.WebApp`. Per utilizzarla è sufficiente configurare in `appsettings.json` i parametri `AssertionConsumerServiceIndex`, `AttributeConsumingServiceIndex`, `EntityId` e `Certificate` con quelli relativi al proprio metadata di test, e lanciare la webapp.
+Un esempio completo di webapp AspNetCore MVC che fa uso di questa libreria è presente all'interno di questo repository sotto la cartella `samples/1_SimpleSPWebApp/SPID.AspNetCore.WebApp`. Per utilizzarla è sufficiente configurare in `appsettings.json` i parametri `AssertionConsumerServiceIndex`, `AttributeConsumingServiceIndex`, `EntityId` e `Certificate` con quelli relativi al proprio metadata di test, e lanciare la webapp.
 
 # Configurazione
 E' possibile configurare la libreria leggendo le impostazioni da Configurazione, tramite il comando
@@ -147,11 +188,54 @@ In particolare è possibile aggiungere alla configurazione una sezione 'Spid' ch
     }
   }
 ```
+> **Nota**: i certificati degli IdentityProvider riportati negli esempi sono quelli di test e possono essere scaduti. Per gli IdP di produzione non vanno indicati (sono ricavati in automatico dallo SPID Registry); per Validator e ambienti di test usare il certificato pubblicato nel relativo metadata.
+
+Il campo `Type` dell'IdentityProvider può valere `ProductionProvider`, `StagingProvider` (validator di collaudo) o `DevelopmentProvider` (validator locale/demo): gli IdP `StagingProvider` e `DevelopmentProvider` sono resi disponibili solo se abilitati rispettivamente con `IsStagingValidatorEnabled` e `IsLocalValidatorEnabled`. `SecurityLevel` può valere `1`, `2` (default) o `3` e determina il livello SPID richiesto (`https://www.spid.gov.it/SpidL1`, `SpidL2`, `SpidL3`); `RequestMethod` può valere `Post` (default) o `Redirect` ed è il binding con cui viene inviata la richiesta all'IdP.
+
 La configurazione del certificato del SP avviene specificando nel campo `Source` uno tra i valori `Store/File/Raw/None` (nel caso di `None` non verrà caricato un certificato durante lo startup, ma sarà necessario fornirne uno a runtime, tramite l'uso dei `CustomSpidEvents`, che verranno presentati più nel dettaglio nella sezione successiva) e compilando opportunamente la sezione corrispondente al valore specificato. Le sezioni non usate (quelle cioè corrispondenti agli altri valori) potranno essere tranquillamente eliminate dal file di configurazione, dal momento che non verranno lette.
 
 In alternativa, è possibile configurare tutte le suddette opzioni programmaticamente, dal metodo `AddSpid(options => ...)`.
 Gli endpoint di callback per le attività di signin e signout sono impostati di default, rispettivamente, a `/signin-spid` e `/signout-spid` (che, sotto forma di URL assoluta, e quindi comprensivi di schema e hostname, devono essere indicati rispettivamente nei tag `AssertionConsumerService` e `SingleLogoutService` del metadata del SP), ma laddove fosse necessario modificare queste impostazioni, è possibile sovrascriverle (sia da configurazione che da codice) reimpostando le options `CallbackPath` e `RemoteSignOutPath`.
 I valori di AssertionConsumerServiceIndex e AssertionConsumerServiceURL sono mutuamente esclusivi, è possibile indicare l'uno o l'altro, ma l'indicazione di entrambi causa la restituzione del codice di errore n.16 da parte dell'IdentityProvider.
+
+# Login e logout
+Il login si avvia con una `Challenge` sullo schema `SpidDefaults.AuthenticationScheme`, il logout con una `SignOut`. L'IdentityProvider da usare viene indicato nel parametro di query `idpName` (il `Name` configurato per l'IdP) della richiesta che esegue la `Challenge`: il TagHelper `spid-providers` aggiunge già `idpname=<Name>` al `challenge-url`.
+
+```csharp
+public IActionResult Login()
+    => Challenge(new AuthenticationProperties { RedirectUri = "/home/loggedin" }, SpidDefaults.AuthenticationScheme);
+
+public IActionResult Logout()
+    => SignOut(new AuthenticationProperties { RedirectUri = "/home/loggedout" }, SpidDefaults.AuthenticationScheme);
+```
+
+(l'azione di login viene quindi chiamata, ad esempio, con `/home/login?idpName=Validator`). Per il logout è necessario aggiungere al `SignOut` anche lo schema dei cookie, se si vuole terminare anche la sessione locale: `SignOut(props, CookieAuthenticationDefaults.AuthenticationScheme, SpidDefaults.AuthenticationScheme)`.
+
+Dopo il login i dati dell'utente sono disponibili come claim del `ClaimsPrincipal`, leggibili con i metodi di estensione `FindFirst`/`FindFirstValue` e l'enum `SpidClaimTypes`:
+
+```csharp
+var fiscalNumber = User.FindFirstValue(SpidClaimTypes.FiscalNumber);
+```
+
+I claim disponibili sono: `Name`, `FamilyName`, `FiscalNumber`, `RawFiscalNumber`, `Email`, `DigitalAddress`, `Mail`, `Address`, `CompanyName`, `CountyOfBirth`, `DateOfBirth`, `ExpirationDate`, `Gender`, `IdCard`, `IvaCode`, `MobilePhone`, `PlaceOfBirth`, `RegisteredOffice`, `SpidCode`, `CompanyFiscalNumber`, `DomicileStreetAddress`, `DomicilePostalCode`, `DomicileMunicipality`, `DomicileProvince`, `DomicileNation`. Sono valorizzati solo gli attributi richiesti nell'`AttributeConsumingService` del metadata (campo `ClaimTypes`) e restituiti dall'IdP.
+
+# Opzioni
+Oltre a quelle viste nella sezione di configurazione, `SpidOptions` espone le seguenti opzioni (impostabili da codice e, dove indicato, anche da configurazione):
+
+| Opzione | Default | Descrizione |
+| --- | --- | --- |
+| `CallbackPath` | `/signin-spid` | Endpoint che riceve la Response di login dell'IdP. |
+| `RemoteSignOutPath` | `/signout-spid` | Endpoint che riceve le richieste e le risposte di logout dell'IdP. |
+| `SignOutScheme` | schema di `SignIn` | Schema usato per terminare la sessione locale in seguito a un logout remoto. |
+| `SkipUnrecognizedRequests` | `true` da configurazione, `false` da codice | Se `true`, le richieste al `CallbackPath` che non contengono una risposta SPID vengono lasciate passare agli altri middleware. |
+| `AllowUnsolicitedLogins` | `false` | Consente risposte non precedute da una richiesta (non conforme al protocollo SPID, sconsigliato). |
+| `UseTokenLifetime` | `false` da configurazione, `true` da codice | La durata della sessione segue quella dell'asserzione. |
+| `PrincipalNameClaimType` | `Email` | Claim usato come nome del `ClaimsPrincipal` (solo da codice). |
+| `DefaultLanguage` | `it` | Lingua di default dei metadata. |
+| `ServiceProvidersMetadataEndpointsBasePath` | `/metadata-spid` | Percorso base degli endpoint dei metadata (solo da codice). |
+| `SignatureValidation` | vedi upgrade 3.x → 4.x | Algoritmi di firma accettati e controllo della struttura delle firme. |
+
+Gli eventi disponibili in `SpidOptions.Events` (o da override di `SpidEvents`) sono: `OnTokenCreating` (personalizza i parametri della richiesta prima della sua creazione), `OnRedirectToIdentityProvider` (prima dell'invio all'IdP), `OnMessageReceived` (alla ricezione di una Response o di un messaggio di logout), `OnAuthenticationSuccess`, `OnAuthenticationFailed` e `OnRemoteSignOut`.
 
 # Punti d'estensione
 E' possibile intercettare le varie fasi di esecuzione del RemoteAuthenticator, effettuando l'override degli eventi esposti dalla option Events, ed eventualmente utilizzare la DependencyInjection per avere a disposizione i vari servizi configurati nella webapp.
@@ -167,7 +251,7 @@ public void ConfigureServices(IServiceCollection services)
             o.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
             o.DefaultChallengeScheme = SpidDefaults.AuthenticationScheme;
         })
-        .AddSpid(Configuration, o => {
+        .AddSpid(o => {
             o.Events.OnTokenCreating = async (s) => await s.HttpContext.RequestServices.GetRequiredService<CustomSpidEvents>().TokenCreating(s);
             o.Events.OnAuthenticationSuccess = async (s) => await s.HttpContext.RequestServices.GetRequiredService<CustomSpidEvents>().AuthenticationSuccess(s);
             o.LoadFromConfiguration(Configuration);
@@ -530,10 +614,7 @@ Di seguito le modifiche agli SpidEvents:
 
 E' stata aggiunta la possibilità di specificare un custom LogHandler, come riportato nella sezione dedicata.
 
-# Authors
-* [Daniele Giallonardo](https://github.com/danielegiallonardo) (maintainer) - [Stefano Mostarda](https://github.com/sm15455)
-
-## Test e conformità
+# Test e conformità
 
 Il progetto `SPID.AspNetCore.Authentication.Tests` (xUnit v3 su Microsoft.Testing.Platform) esegue, senza strumenti esterni, i controlli di conformità del collaudo (metadata, AuthnRequest e Response, come in `spid-sp-test`) e i test dell'handler, su net8.0, net9.0, net10.0 e net11.0.
 
@@ -549,3 +630,6 @@ dotnet test --solution SPID.AspNetCore.Authentication.slnx --framework net10.0 -
 ```
 
 La pipeline GitHub esegue gli stessi test, verifica che la coverage sia almeno dell'80% e lancia `spid-sp-test` sul sample. La pubblicazione NuGet parte da un tag `vX.Y.Z` (workflow `publish.yml`).
+
+# Authors
+* [Daniele Giallonardo](https://github.com/danielegiallonardo) (maintainer) - [Stefano Mostarda](https://github.com/sm15455)
