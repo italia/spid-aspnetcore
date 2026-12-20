@@ -34,9 +34,9 @@ jobs:
     timeout-minutes: 20
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: |
           8.x
@@ -69,7 +69,7 @@ jobs:
       working-directory: src
     - name: Upload test results and coverage
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: test-results
         path: artifacts
@@ -81,9 +81,9 @@ jobs:
     timeout-minutes: 15
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: |
           11.x
@@ -112,9 +112,9 @@ jobs:
       IDP_ENTITYID: https://localhost:8080
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: |
           11.x
@@ -141,7 +141,7 @@ jobs:
         done
         echo "The application did not start"; cat ${{ github.workspace }}/webapp.log; exit 1
     - name: Setup Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
     - name: Install dependencies
@@ -193,7 +193,7 @@ jobs:
         printf '%s\n' "::error title=Application log: distinct exceptions::$(printf '%s\n--- rejection reasons ---\n%s\n--- first failure ---\n%s' "$summary" "$reasons" "$details" | sed ':a;N;$!ba;s/\n/%0A/g')"
     - name: Upload the application log
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: webapp-log
         path: webapp.log

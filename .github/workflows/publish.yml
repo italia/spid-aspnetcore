@@ -29,9 +29,9 @@ jobs:
       version: ${{ steps.version.outputs.version }}
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: |
           8.x
@@ -63,7 +63,7 @@ jobs:
     - name: Pack
       run: dotnet pack src/SPID.AspNetCore.Authentication/SPID.AspNetCore.Authentication.csproj --no-build -c Release -o ${{ github.workspace }}/nupkg
     - name: Upload the package
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: nupkg
         path: nupkg/*
@@ -82,10 +82,10 @@ jobs:
 
     steps:
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 10.x
-    - uses: actions/download-artifact@v4
+    - uses: actions/download-artifact@v8
       with:
         name: nupkg
         path: nupkg
