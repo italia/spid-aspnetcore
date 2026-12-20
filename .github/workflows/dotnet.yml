@@ -107,6 +107,9 @@ jobs:
     env:
       # Pinned: update it on purpose, so that a new release of the tool does not break unrelated pull requests
       SPID_SP_TEST_VERSION: 1.2.18
+      # EntityId of the "SpidSpTest" identity provider of the sample: spid-sp-test uses it as Issuer and Destination of the
+      # messages (its default is https://localhost:8443)
+      IDP_ENTITYID: https://localhost:8080
 
     steps:
     - uses: actions/checkout@v4
@@ -178,6 +181,11 @@ jobs:
       run: spid_sp_test --metadata-url https://localhost:5001/metadata-spid/metadata6.xml --extra --debug ERROR --profile spid-sp-op-public-full
     - name: Test Metadata spid-sp-op-public-lite with spid-sp-test
       run: spid_sp_test --metadata-url https://localhost:5001/metadata-spid/metadata7.xml --extra --debug ERROR --profile spid-sp-op-public-lite
+    - name: Application log (on failure)
+      if: failure()
+      run: |
+        tail -n 80 "${{ github.workspace }}/webapp.log"
+        echo "::error title=Application log::$(grep -iE 'fail|exception|error|warn' "${{ github.workspace }}/webapp.log" | tail -n 8 | cut -c1-300 | tr '\n' '|')"
     - name: Upload the application log
       if: always()
       uses: actions/upload-artifact@v4
