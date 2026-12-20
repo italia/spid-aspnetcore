@@ -5572,6 +5572,8 @@ namespace SPID.AspNetCore.Authentication.Saml.Aggregated {
         private ContactTypeType contactTypeField;
         
         private EntityTypeType entityTypeField;
+
+        private bool entityTypeFieldSpecified;
         
         private System.Xml.XmlAttribute[] anyAttrField;
         
@@ -5634,6 +5636,20 @@ namespace SPID.AspNetCore.Authentication.Saml.Aggregated {
             }
             set {
                 this.entityTypeField = value;
+                this.entityTypeFieldSpecified = true;
+            }
+        }
+
+        /// <summary>
+        /// The spid:entityType attribute is serialized only when it has been set (it is not allowed on billing contacts).
+        /// </summary>
+        [System.Xml.Serialization.XmlIgnoreAttribute()]
+        public bool entityTypeSpecified {
+            get {
+                return this.entityTypeFieldSpecified;
+            }
+            set {
+                this.entityTypeFieldSpecified = value;
             }
         }
         

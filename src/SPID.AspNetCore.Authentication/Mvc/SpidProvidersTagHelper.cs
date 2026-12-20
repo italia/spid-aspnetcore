@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Razor.TagHelpers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -43,6 +44,10 @@ namespace SPID.AspNetCore.Authentication
         public string CircleImagePath { get; set; }
 
         public string ChallengeUrl { get; set; }
+
+        [ViewContext]
+        [HtmlAttributeNotBound]
+        public ViewContext ViewContext { get; set; }
 
         public override async Task ProcessAsync(TagHelperContext context, TagHelperOutput output)
         {
@@ -91,7 +96,7 @@ namespace SPID.AspNetCore.Authentication
             IEnumerable<IdentityProvider> idps = new List<IdentityProvider>();
             try
             {
-                idps = await _options.GetIdentityProviders(_httpClientFactory);
+                idps = await _options.GetIdentityProviders(_httpClientFactory, ViewContext?.HttpContext?.RequestAborted ?? default);
             }
             catch (Exception ex)
             {

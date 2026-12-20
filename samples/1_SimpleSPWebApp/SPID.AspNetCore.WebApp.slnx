@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+  </Folder>
+  <Project Path="SPID.AspNetCore.WebApp/SPID.AspNetCore.WebApp.csproj" />
+</Solution>

@@ -1,8 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>net9.0;net8.0;net7.0;net6.0</TargetFrameworks>
+		<TargetFrameworks>net11.0;net10.0;net9.0;net8.0</TargetFrameworks>
 		<LangVersion>latest</LangVersion>
+		<Nullable>annotations</Nullable>
+		<!-- NU1510: the packages are referenced on purpose, to get the patched versions even when the installed runtime is older -->
+		<NoWarn>$(NoWarn);NU1510</NoWarn>
 		<Description>AspNetCore Remote Authenticator for SPID</Description>
 		<Authors>Daniele Giallonardo, Stefano Mostarda</Authors>
 		<AssemblyName>SPID.AspNetCore.Authentication</AssemblyName>
@@ -12,13 +15,15 @@
 		<PackageProjectUrl>https://github.com/italia/spid-aspnetcore</PackageProjectUrl>
 		<PackageIcon>spid-nuget.png</PackageIcon>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
-		<PackageVersion>3.4.0</PackageVersion>
-		<Version>3.4.0</Version>
-		<AssemblyVersion>3.4.0</AssemblyVersion>
-		<FileVersion>3.4.0</FileVersion>
-		<InformationalVersion>3.4.0</InformationalVersion>
+		<Version>4.0.0</Version>
 		<PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
+		<RepositoryType>git</RepositoryType>
+		<PublishRepositoryUrl>true</PublishRepositoryUrl>
+		<EmbedUntrackedSources>true</EmbedUntrackedSources>
+		<IncludeSymbols>true</IncludeSymbols>
+		<SymbolPackageFormat>snupkg</SymbolPackageFormat>
+		<ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
 		<RepositoryUrl>https://github.com/italia/spid-aspnetcore</RepositoryUrl>
 	</PropertyGroup>
 
@@ -32,29 +37,17 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
-  <ItemGroup Condition=" '$(TargetFramework)' == 'net9.0' ">
-    <PackageReference Include="Microsoft.Extensions.Http" Version="9.0.1" />
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="9.0.1" />
-    <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="9.0.1" />
-  </ItemGroup>
 
-  <ItemGroup Condition=" '$(TargetFramework)' == 'net8.0' ">
-    <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.1" />
-    <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="8.0.12" />
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="8.0.2" />
-  </ItemGroup>
 
-	<ItemGroup Condition=" '$(TargetFramework)' == 'net7.0' ">
-    <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.1" />
-    <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="7.0.12" />
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="8.0.2" />
-  </ItemGroup>
 
-	<ItemGroup Condition=" '$(TargetFramework)' == 'net6.0' ">
-    <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.1" />
-    <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="6.0.21" />
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="8.0.2" />
-  </ItemGroup>
+
+
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Extensions.Http" />
+		<PackageReference Include="Microsoft.Extensions.Identity.Core" />
+		<PackageReference Include="System.Security.Cryptography.Xml" />
+	</ItemGroup>
 
 	<ItemGroup>
 		<None Include="..\..\README.md" Pack="true" PackagePath="\" />

@@ -1,60 +1,178 @@
 name: .NET
 
 on:
-  pull_request:
-    branches: [ main ]
-    types: [ opened, synchronize, closed ]
   push:
+    branches: [ main ]
     paths-ignore:
       - README.md
       - CHANGELOG.md  # Should never be edited anyway
       - .gitignore
-      - .github/**
+  pull_request:
+    branches: [ main ]
+    paths-ignore:
+      - README.md
+      - CHANGELOG.md
+      - .gitignore
   workflow_dispatch:
-    
-jobs:
-  build:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  COVERAGE_THRESHOLD: 80
+
+jobs:
+  test:
+    name: Build and test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v4
     - name: Setup .NET
-      uses: actions/setup-dotnet@v1
+      uses: actions/setup-dotnet@v4
       with:
-        dotnet-version: 9.x
+        dotnet-version: |
+          8.x
+          9.x
+          10.x
+          11.x
+        cache: true
+        cache-dependency-path: |
+          **/Directory.Packages.props
+          src/**/*.csproj
     - name: Restore dependencies
       run: dotnet restore
       working-directory: src
     - name: Build
-      run: dotnet build --no-restore
+      run: dotnet build --no-restore -c Release
       working-directory: src
-    - name: Test
-      run: dotnet test --no-build **/*Tests.csproj
+    - name: Test with coverage (all target frameworks)
+      run: >
+        dotnet test --solution SPID.AspNetCore.Authentication.slnx --no-build -c Release
+        --report-trx --coverage --coverage-output-format cobertura
+        --coverage-settings ${{ github.workspace }}/src/SPID.AspNetCore.Authentication.Tests/coverage.config
+        --results-directory ${{ github.workspace }}/artifacts/coverage
       working-directory: src
-    - name: Restore dependencies
-      run: dotnet restore
+    - name: Check the coverage threshold
+      run: python3 .github/scripts/check_coverage.py artifacts/coverage "$COVERAGE_THRESHOLD"
+    - name: Vulnerable packages
+      run: |
+        dotnet list SPID.AspNetCore.Authentication.slnx package --vulnerable --include-transitive 2>&1 | tee ${{ github.workspace }}/artifacts/vulnerabilities.txt
+        ! grep -q "has the following vulnerable packages" ${{ github.workspace }}/artifacts/vulnerabilities.txt
+      working-directory: src
+    - name: Upload test results and coverage
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-results
+        path: artifacts
+        if-no-files-found: ignore
+
+  samples:
+    name: Build samples
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: |
+          11.x
+        cache: true
+        cache-dependency-path: |
+          **/Directory.Packages.props
+          samples/**/*.csproj
+          src/**/*.csproj
+    - name: Build 1_SimpleSPWebApp
+      run: dotnet build -c Release
       working-directory: samples/1_SimpleSPWebApp
-    - name: Build
-      run: dotnet build --no-restore
-      working-directory: samples/1_SimpleSPWebApp
+    - name: Build 3_RazorPages
+      run: dotnet build -c Release
+      working-directory: samples/3_RazorPages
+
+  conformance:
+    name: Conformance (spid-sp-test)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Pinned: update it on purpose, so that a new release of the tool does not break unrelated pull requests
+      SPID_SP_TEST_VERSION: 1.2.18
+      # EntityId of the "SpidSpTest" identity provider of the sample: spid-sp-test uses it as Issuer and Destination of the
+      # messages (its default is https://localhost:8443)
+      IDP_ENTITYID: https://localhost:8080
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: |
+          11.x
+        cache: true
+        cache-dependency-path: |
+          **/Directory.Packages.props
+          samples/**/*.csproj
+          src/**/*.csproj
+    - name: Build the sample
+      run: dotnet build -c Release
+      working-directory: samples/1_SimpleSPWebApp/SPID.AspNetCore.WebApp
     - name: Run SPID.AspNetCore.WebApp
       working-directory: samples/1_SimpleSPWebApp/SPID.AspNetCore.WebApp
-      run: dotnet run &
-    - name: Update apt repo
-      run: sudo apt update
+      run: |
+        dotnet dev-certs https
+        nohup dotnet run --no-build -c Release > ${{ github.workspace }}/webapp.log 2>&1 &
+    - name: Wait for the application
+      run: |
+        for i in $(seq 1 60); do
+          if curl -ksf https://localhost:5001/metadata-spid/metadata.xml -o /dev/null; then
+            echo "The application is up after ${i}s"; exit 0
+          fi
+          sleep 1
+        done
+        echo "The application did not start"; cat ${{ github.workspace }}/webapp.log; exit 1
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
     - name: Install dependencies
-      run: sudo apt install -y libxml2-dev libxmlsec1-dev libxmlsec1-openssl xmlsec1 python3-pip
-    - name: Pip list
-      run: pip list
+      run: |
+        sudo apt-get -o Acquire::Retries=3 update
+        # the package of the OpenSSL plugin has been renamed in the newer Ubuntu releases (libxmlsec1-openssl1)
+        openssl_plugin=$(apt-cache show libxmlsec1-openssl1 > /dev/null 2>&1 && echo libxmlsec1-openssl1 || echo libxmlsec1-openssl)
+        if ! sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends xmlsec1 "$openssl_plugin" > "$RUNNER_TEMP/apt.log" 2>&1; then
+          cat "$RUNNER_TEMP/apt.log"
+          echo "::error title=apt-get failed::$(. /etc/os-release; echo "$PRETTY_NAME"): $(tail -n 8 "$RUNNER_TEMP/apt.log" | tr '\n' ' ')"
+          exit 1
+        fi
+        xmlsec1 --version
     - name: Install spid-sp-test
-      run: pip install spid-sp-test --upgrade --no-cache
+      run: |
+        python3 -m venv "$RUNNER_TEMP/venv"
+        if ! "$RUNNER_TEMP/venv/bin/pip" install --no-cache-dir "spid-sp-test==${SPID_SP_TEST_VERSION}" > "$RUNNER_TEMP/pip.log" 2>&1; then
+          cat "$RUNNER_TEMP/pip.log"
+          echo "::error title=pip install failed::$(tail -n 12 "$RUNNER_TEMP/pip.log" | tr '\n' ' ')"
+          exit 1
+        fi
+        echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+        # spid-sp-test posts the responses to the application over https: it must trust the development certificate
+        dotnet dev-certs https --export-path "$RUNNER_TEMP/devcert.pem" --format Pem --no-password
+        echo "REQUESTS_CA_BUNDLE=$RUNNER_TEMP/devcert.pem" >> "$GITHUB_ENV"
     - name: Test Requests/Responses with spid-sp-test
       run: spid_sp_test --metadata-url https://localhost:5001/metadata-spid/metadata.xml --authn-url https://localhost:5001/home/login?idpname=SpidSpTest --extra --debug ERROR --profile spid-sp-public -tr
     - name: Test Metadata spid-sp-public with spid-sp-test
       run: spid_sp_test --metadata-url https://localhost:5001/metadata-spid/metadata.xml --extra --debug ERROR --profile spid-sp-public
     - name: Test Metadata spid-sp-private with spid-sp-test
-      run: spid_sp_test --metadata-url https://localhost:5001/metadata-spid/metadata1.xml --extra --debug ERROR --profile spid-sp-private 
+      run: spid_sp_test --metadata-url https://localhost:5001/metadata-spid/metadata1.xml --extra --debug ERROR --profile spid-sp-private
     - name: Test Metadata spid-sp-ag-public-full with spid-sp-test
       run: spid_sp_test --metadata-url https://localhost:5001/metadata-spid/metadata2.xml --extra --debug ERROR --profile spid-sp-ag-public-full
     - name: Test Metadata spid-sp-ag-public-lite with spid-sp-test
@@ -63,3 +181,20 @@ jobs:
       run: spid_sp_test --metadata-url https://localhost:5001/metadata-spid/metadata6.xml --extra --debug ERROR --profile spid-sp-op-public-full
     - name: Test Metadata spid-sp-op-public-lite with spid-sp-test
       run: spid_sp_test --metadata-url https://localhost:5001/metadata-spid/metadata7.xml --extra --debug ERROR --profile spid-sp-op-public-lite
+    - name: Application log (on failure)
+      if: failure()
+      run: |
+        log="${{ github.workspace }}/webapp.log"
+        tail -n 80 "$log"
+        reasons=$(grep -oE 'SPID response rejected: .*' "$log" | cut -c1-200 | awk '!seen[$0]++' | head -n 20)
+        summary=$(grep -oE '[A-Za-z.]+Exception: .*' "$log" | cut -c1-200 | sort | uniq -c | sort -rn | head -n 15)
+        first=$(grep -n -m1 'fail:' "$log" | cut -d: -f1)
+        details=$(sed -n "${first:-1},$((${first:-1} + 25))p" "$log" | cut -c1-600)
+        printf '%s\n' "::error title=Application log: distinct exceptions::$(printf '%s\n--- rejection reasons ---\n%s\n--- first failure ---\n%s' "$summary" "$reasons" "$details" | sed ':a;N;$!ba;s/\n/%0A/g')"
+    - name: Upload the application log
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: webapp-log
+        path: webapp.log
+        if-no-files-found: ignore

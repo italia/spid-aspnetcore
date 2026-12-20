@@ -120,9 +120,10 @@ namespace SPID.AspNetCore.Authentication.Models
         /// </value>
         public ushort AttributeConsumingServiceIndex { get; set; }
 
-        private static List<IdentityProvider> cachedIdentityProviders = new List<IdentityProvider>();
-        static readonly SemaphoreSlim cachedIdentityProvidersSemaphore = new SemaphoreSlim(1, 1);
-        private static DateTime cachedIdentityProvidersLastCheck = DateTime.MinValue;
+        // The cache belongs to the options of the scheme: different schemes (or registries) must not share the providers
+        private List<IdentityProvider> cachedIdentityProviders = new List<IdentityProvider>();
+        private readonly SemaphoreSlim cachedIdentityProvidersSemaphore = new SemaphoreSlim(1, 1);
+        private DateTime cachedIdentityProvidersLastCheck = DateTime.MinValue;
 
         /// <summary>
         /// Gets the identity providers.
@@ -130,18 +131,19 @@ namespace SPID.AspNetCore.Authentication.Models
         /// <value>
         /// The identity providers.
         /// </value>
-        public async Task<IEnumerable<IdentityProvider>> GetIdentityProviders(IHttpClientFactory httpClientFactory)
+        public async Task<IEnumerable<IdentityProvider>> GetIdentityProviders(IHttpClientFactory httpClientFactory, CancellationToken cancellationToken = default)
         {
-            List<IdentityProvider> result = _identityProviders;
+            // Work on a copy: the registry providers must not be added to the options list itself
+            List<IdentityProvider> result = new(_identityProviders);
             if (CacheIdpMetadata)
             {
-                await cachedIdentityProvidersSemaphore.WaitAsync();
+                await cachedIdentityProvidersSemaphore.WaitAsync(cancellationToken);
                 try
                 {
                     if (cachedIdentityProvidersLastCheck < DateTime.UtcNow.AddMinutes(-IdpMetadataCacheDurationInMinutes))
                     {
                         var client = httpClientFactory.CreateClient(nameof(SpidOptions));
-                        cachedIdentityProviders = await FetchIdentityProvidersFromRegistry(client);
+                        cachedIdentityProviders = await FetchIdentityProvidersFromRegistry(client, cancellationToken);
                         cachedIdentityProvidersLastCheck = DateTime.UtcNow;
                     }
                     result.AddRange(RandomIdentityProvidersOrder
@@ -156,7 +158,7 @@ namespace SPID.AspNetCore.Authentication.Models
             else
             {
                 var client = httpClientFactory.CreateClient(nameof(SpidOptions));
-                result.AddRange(await FetchIdentityProvidersFromRegistry(client));
+                result.AddRange(await FetchIdentityProvidersFromRegistry(client, cancellationToken));
             }
 
             if (!IsLocalValidatorEnabled)
@@ -167,9 +169,9 @@ namespace SPID.AspNetCore.Authentication.Models
             return result;
         }
 
-        private async Task<List<IdentityProvider>> FetchIdentityProvidersFromRegistry(HttpClient client)
+        private async Task<List<IdentityProvider>> FetchIdentityProvidersFromRegistry(HttpClient client, CancellationToken cancellationToken)
         {
-            var json = await client.GetStringAsync(IdPRegistryURL);
+            var json = await client.GetStringAsync(IdPRegistryURL, cancellationToken);
             if (!string.IsNullOrWhiteSpace(json))
             {
                 var registryItems = JsonSerializer.Deserialize<List<IdPRegistryName>>(json);
@@ -242,6 +244,20 @@ namespace SPID.AspNetCore.Authentication.Models
         /// The idp metadata cache duration in minutes. Defaults to 1440 (24h)
         /// </value>
         public int IdpMetadataCacheDurationInMinutes { get; set; } = 1440;
+
+        /// <summary>
+        /// Gets or sets the tolerance, in seconds, applied when validating that the Assertion Conditions NotBefore
+        /// is not in the future, to absorb small clock differences between the identity provider and the service provider.
+        /// </summary>
+        /// <value>
+        /// The tolerance in seconds. Defaults to 10. Use 0 to disable the tolerance.
+        /// </value>
+        public int ClockSkewToleranceInSeconds { get; set; } = 10;
+
+        /// <summary>
+        /// Gets or sets the options for the validation of the XML signatures (accepted algorithms and structure checks).
+        /// </summary>
+        public SignatureValidationOptions SignatureValidation { get; set; } = new SignatureValidationOptions();
 
         /// <summary>
         /// Gets or sets the type of the principal name claim.
@@ -320,6 +336,8 @@ namespace SPID.AspNetCore.Authentication.Models
             Certificate = conf.Certificate;
             CacheIdpMetadata = conf.CacheIdpMetadata;
             IdpMetadataCacheDurationInMinutes = conf.IdpMetadataCacheDurationInMinutes;
+            ClockSkewToleranceInSeconds = conf.ClockSkewToleranceInSeconds;
+            SignatureValidation = conf.SignatureValidation ?? new SignatureValidationOptions();
             RandomIdentityProvidersOrder = conf.RandomIdentityProvidersOrder;
             IdPRegistryURL = !string.IsNullOrWhiteSpace(conf.IdPRegistryURL) ? conf.IdPRegistryURL : IdPRegistryURL;
             DefaultLanguage = !string.IsNullOrWhiteSpace(conf.DefaultLanguage) ? conf.DefaultLanguage : DefaultLanguage;
