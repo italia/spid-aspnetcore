@@ -186,10 +186,11 @@ jobs:
       run: |
         log="${{ github.workspace }}/webapp.log"
         tail -n 80 "$log"
+        reasons=$(grep -oE 'SPID response rejected: .*' "$log" | cut -c1-200 | awk '!seen[$0]++' | head -n 20)
         summary=$(grep -oE '[A-Za-z.]+Exception: .*' "$log" | cut -c1-200 | sort | uniq -c | sort -rn | head -n 15)
         first=$(grep -n -m1 'fail:' "$log" | cut -d: -f1)
-        details=$(sed -n "${first:-1},$((${first:-1} + 25))p" "$log" | cut -c1-240)
-        printf '%s\n' "::error title=Application log: distinct exceptions::$(printf '%s\n--- first failure ---\n%s' "$summary" "$details" | sed ':a;N;$!ba;s/\n/%0A/g')"
+        details=$(sed -n "${first:-1},$((${first:-1} + 25))p" "$log" | cut -c1-600)
+        printf '%s\n' "::error title=Application log: distinct exceptions::$(printf '%s\n--- rejection reasons ---\n%s\n--- first failure ---\n%s' "$summary" "$reasons" "$details" | sed ':a;N;$!ba;s/\n/%0A/g')"
     - name: Upload the application log
       if: always()
       uses: actions/upload-artifact@v4

@@ -184,6 +184,11 @@ namespace SPID.AspNetCore.Authentication
             catch (Exception exception)
             {
                 Logger.ExceptionProcessingMessage(exception);
+                if (exception is SpidException spidException)
+                {
+                    // the message shown to the user is generic: the reason is meant for the logs
+                    Logger.LogWarning("SPID response rejected: {ErrorCode} - {Reason}", spidException.ErrorCode, spidException.Reason);
+                }
 
                 var authenticationFailedResult = await _eventsHandler.HandleAuthenticationFailed(Context, Scheme, Options, message, exception);
                 return authenticationFailedResult.Result ?? HandleRequestResult.Fail(exception, properties);
