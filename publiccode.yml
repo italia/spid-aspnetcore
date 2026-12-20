@@ -5,7 +5,7 @@ publiccodeYmlVersion: "1"
 name: SPID.AspNetCore.Authentication
 url: https://github.com/italia/spid-aspnetcore.git
 landingURL: https://github.com/italia/spid-aspnetcore
-softwareVersion: "4.0.0"
+softwareVersion: "4.0.1"
 softwareType: library
 platforms:
   - web
