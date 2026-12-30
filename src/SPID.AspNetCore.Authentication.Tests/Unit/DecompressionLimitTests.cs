@@ -30,7 +30,7 @@ public class DecompressionLimitTests
     [Fact]
     public void Message_with_the_maximum_size_is_accepted()
     {
-        var xml = new string('A', SpidHandler.MaxDecompressedMessageSize);
+        var xml = new string('A', SpidHandler.MaxMessageSize);
 
         Assert.Equal(xml.Length, SpidHandler.DecompressString(Compress(xml)).Length);
     }
@@ -38,7 +38,7 @@ public class DecompressionLimitTests
     [Fact]
     public void Decompression_bomb_is_rejected()
     {
-        var bomb = Compress(new string('A', 8 * SpidHandler.MaxDecompressedMessageSize));
+        var bomb = Compress(new string('A', 8 * SpidHandler.MaxMessageSize));
 
         // a few KB on the wire that would be inflated in several MB
         Assert.True(bomb.Length < 16 * 1024);
@@ -49,7 +49,7 @@ public class DecompressionLimitTests
     public async Task Callback_rejects_the_decompression_bomb_without_signing_the_user_in()
     {
         await using var host = await SpidTestHost.StartAsync();
-        var bomb = Compress(new string('A', 8 * SpidHandler.MaxDecompressedMessageSize));
+        var bomb = Compress(new string('A', 8 * SpidHandler.MaxMessageSize));
 
         // the failure of the authentication is reported to the host or as an error response, never as a sign in
         await Record.ExceptionAsync(async () => await host.GetAsync($"/signin-spid?SAMLResponse={Uri.EscapeDataString(bomb)}&RelayState=x"));

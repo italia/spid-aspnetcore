@@ -114,6 +114,24 @@ namespace SPID.AspNetCore.Authentication.Helpers
         }
 
         /// <summary>
+        /// Counts the elements using each ID, also with the other spellings recognized by SignedXml.
+        /// An element is counted once for each different value.
+        /// </summary>
+        private static System.Collections.Generic.Dictionary<string, int> CountIds(XmlDocument document)
+        {
+            var ids = new System.Collections.Generic.Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (XmlElement element in document.GetElementsByTagName("*"))
+            {
+                foreach (var value in new[] { element.GetAttribute("ID"), element.GetAttribute("Id"), element.GetAttribute("id") }.Distinct())
+                {
+                    if (value.Length > 0)
+                        ids[value] = ids.TryGetValue(value, out var found) ? found + 1 : 1;
+                }
+            }
+            return ids;
+        }
+
+        /// <summary>
         /// Loads the signature in the SignedXml. Some tools (xmlsec1 with a template, for instance) leave the X509Certificate
         /// of the KeyInfo empty, and SignedXml cannot load a signature that contains an empty certificate. That KeyInfo is not
         /// needed when the signature is verified with the certificate of the identity provider, so it is detached from the
@@ -160,6 +178,11 @@ namespace SPID.AspNetCore.Authentication.Helpers
                 internalResult &= publicMetadataCert is null
                     ? signedXml.CheckSignature()
                     : signedXml.CheckSignature(publicMetadataCert, true);
+                // the message is rejected anyway: verifying the other signatures would only give an attacker more work to ask for
+                if (!internalResult)
+                {
+                    return false;
+                }
             }
 
             return internalResult;
@@ -217,6 +240,9 @@ namespace SPID.AspNetCore.Authentication.Helpers
             if (signatures.Count == 0)
                 return false;
 
+            // counted once for the whole message: a scan for each signature would take quadratic time
+            var ids = CountIds(document);
+
             var signedElements = new System.Collections.Generic.HashSet<XmlElement>();
             foreach (var signature in signatures)
             {
@@ -248,14 +274,8 @@ namespace SPID.AspNetCore.Authentication.Helpers
                 if (references.Count != 1 || references[0].GetAttribute("URI") != "#" + id)
                     return false;
 
-                // the ID must not be used by any other element (also with the other spellings recognized by SignedXml)
-                var count = 0;
-                foreach (XmlElement element in document.GetElementsByTagName("*"))
-                {
-                    if (element.GetAttribute("ID") == id || element.GetAttribute("Id") == id || element.GetAttribute("id") == id)
-                        count++;
-                }
-                if (count != 1)
+                // the ID must not be used by any other element
+                if (!ids.TryGetValue(id, out var count) || count != 1)
                     return false;
             }
 

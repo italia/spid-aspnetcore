@@ -3,6 +3,13 @@
 Tutte le modifiche rilevanti del progetto sono documentate in questo file.
 Il formato si basa su [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e il progetto adotta il [Versionamento Semantico](https://semver.org/lang/it/).
 
+## [4.1.1]
+
+### Sicurezza
+- La verifica delle firme dei messaggi ricevuti richiede ora un tempo proporzionale alla loro dimensione. Prima un messaggio con molte firme, costruito ad arte, impegnava la CPU per un tempo quadratico, prima ancora che la firma potesse essere rifiutata (denial of service). La verifica si ferma inoltre alla prima firma non valida.
+- Il limite di 1 MiB sui messaggi SAML ricevuti, finora applicato al redirect binding, vale anche per il POST binding.
+- Una `LogoutResponse` deve essere firmata: prima veniva accettata una risposta non firmata contenente una `Assertion` firmata.
+
 ## [4.1.0]
 
 ### Corretto
