@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -33,17 +35,33 @@ internal static class SpidFlow
         return SamlResponseBuilder.Sign(xml, host.Context.IdpCertificate, host.Context.IdpCertificate);
     }
 
-    public static string SignedLogoutResponse(SpidTestHost host, string requestXml, string status = "urn:oasis:names:tc:SAML:2.0:status:Success", System.Security.Cryptography.X509Certificates.X509Certificate2 signer = null, string inResponseTo = null)
+    /// <summary>A logout response without a signature.</summary>
+    public static string LogoutResponse(string requestXml, string status = "urn:oasis:names:tc:SAML:2.0:status:Success", string inResponseTo = null)
     {
         var now = SamlResponseBuilder.Utc(DateTimeOffset.UtcNow);
-        var xml = $"""
+        return $"""
             <samlp:LogoutResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_{Guid.NewGuid()}" Version="2.0" IssueInstant="{now}" Destination="https://sp.test/signout-spid" InResponseTo="{inResponseTo ?? Attribute(requestXml, "ID")}">
               <saml:Issuer Format="urn:oasis:names:tc:SAML:2.0:nameid-format:entity" NameQualifier="{SpidTestContext.IdpEntityId}">{SpidTestContext.IdpEntityId}</saml:Issuer>
               <!--SIGNATURE-RESPONSE-->
               <samlp:Status><samlp:StatusCode Value="{status}"/></samlp:Status>
             </samlp:LogoutResponse>
             """;
-        return SamlResponseBuilder.Sign(xml, signer ?? host.Context.IdpCertificate, null);
+    }
+
+    public static string SignedLogoutResponse(SpidTestHost host, string requestXml, string status = "urn:oasis:names:tc:SAML:2.0:status:Success", System.Security.Cryptography.X509Certificates.X509Certificate2 signer = null, string inResponseTo = null)
+        => SamlResponseBuilder.Sign(LogoutResponse(requestXml, status, inResponseTo), signer ?? host.Context.IdpCertificate, null);
+
+    /// <summary>
+    /// The query string of a logout response sent with the redirect binding: the signature is not in the message but in the query
+    /// (SAML 2.0 Bindings, 3.4.4.1).
+    /// </summary>
+    public static string SignedLogoutQuery(SpidTestHost host, string relayState, string xml, X509Certificate2 signer = null,
+        string algorithm = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", HashAlgorithmName? hash = null)
+    {
+        var query = $"SAMLResponse={Uri.EscapeDataString(Compress(xml))}&RelayState={Uri.EscapeDataString(relayState)}&SigAlg={Uri.EscapeDataString(algorithm)}";
+        using var key = (signer ?? host.Context.IdpCertificate).GetRSAPrivateKey();
+        var signature = key.SignData(Encoding.UTF8.GetBytes(query), hash ?? HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        return $"{query}&Signature={Uri.EscapeDataString(Convert.ToBase64String(signature))}";
     }
 
     public static Task<HttpResponseMessage> PostResponseAsync(SpidTestHost host, string path, string relayState, string signedResponse)
