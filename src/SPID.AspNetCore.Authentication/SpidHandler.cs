@@ -540,7 +540,9 @@ namespace SPID.AspNetCore.Authentication
 
         private bool ValidateSignOutResponse(LogoutResponseType response, LogoutRequestType request, string serializedResponse, IdentityProvider identityProvider)
         {
-            var valid = response.Status.StatusCode.Value == SamlConst.Success && SamlHandler.ValidateLogoutResponse(response, request, serializedResponse, identityProvider, Options.SignatureValidation);
+            // with the redirect binding the signature is in the query string
+            var redirectQueryString = HttpMethods.IsGet(Request.Method) ? Request.QueryString.Value : null;
+            var valid = response.Status.StatusCode.Value == SamlConst.Success && SamlHandler.ValidateLogoutResponse(response, request, serializedResponse, identityProvider, Options.SignatureValidation, redirectQueryString);
             if (valid)
             {
                 return true;
