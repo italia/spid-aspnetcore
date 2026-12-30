@@ -119,8 +119,7 @@ namespace SPID.AspNetCore.Authentication
 
                 var img = new TagBuilder("img");
                 img.Attributes.Add("src", idp.OrganizationLogoUrl);
-                img.Attributes.Add("alt", idp.Name);
-                span.InnerHtml.Append(idp.OrganizationDisplayName);
+                img.Attributes.Add("alt", idp.OrganizationDisplayName);
 
                 item.InnerHtml.AppendHtml(span).AppendHtml(img);
                 itemContainer.InnerHtml.AppendHtml(item);
