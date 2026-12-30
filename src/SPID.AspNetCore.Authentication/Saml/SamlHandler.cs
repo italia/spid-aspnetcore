@@ -518,15 +518,26 @@ namespace SPID.AspNetCore.Authentication.Saml
         /// <param name="request"></param>
         /// <returns>True if valid, false otherwise</returns>
         public static bool ValidateLogoutResponse(LogoutResponseType response, LogoutRequestType request, string serializedResponse, IdentityProvider identityProvider, SignatureValidationOptions signatureValidationOptions = null)
+            => ValidateLogoutResponse(response, request, serializedResponse, identityProvider, signatureValidationOptions, null);
+
+        /// <summary>
+        /// Check the validity of IdP logout response, that can be signed in the query string when it is received with the redirect binding
+        /// </summary>
+        /// <param name="redirectQueryString">The query string of the request, null if the response was not received with the redirect binding</param>
+        /// <returns>True if valid, false otherwise</returns>
+        internal static bool ValidateLogoutResponse(LogoutResponseType response, LogoutRequestType request, string serializedResponse, IdentityProvider identityProvider, SignatureValidationOptions signatureValidationOptions, string redirectQueryString)
         {
             var xmlDoc = XmlHelpers.LoadXmlSecure(serializedResponse);
+            var isSignedInQuery = response.Signature == null && redirectQueryString != null;
 
             // the response itself must be signed: a signed element inside it does not authenticate the message
-            BusinessValidation.ValidationCondition(() => response.Signature == null, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
+            BusinessValidation.ValidationCondition(() => response.Signature == null && !isSignedInQuery, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
             // the signature must be verified against the certificates of the identity provider, not against the key embedded in the message
             BusinessValidation.ValidationNotNull(identityProvider, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
             BusinessValidation.ValidationCondition(() => !string.Equals(response.Issuer?.Value, identityProvider.EntityId, StringComparison.OrdinalIgnoreCase), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.IssuerDifferentFromEntityId, SpidErrorCode.ResponseFirmaNonValida));
-            BusinessValidation.ValidationCondition(() => !XmlHelpers.VerifySignature(xmlDoc, identityProvider, signatureValidationOptions), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
+            BusinessValidation.ValidationCondition(() => isSignedInQuery
+                ? !RedirectSignatureHelpers.VerifyResponse(redirectQueryString, (identityProvider.X509SigningCertificates ?? []).Select(c => X509Helpers.LoadCertificate(Convert.FromBase64String(c))), signatureValidationOptions)
+                : !XmlHelpers.VerifySignature(xmlDoc, identityProvider, signatureValidationOptions), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
 
             return (response.InResponseTo == request.ID);
         }
