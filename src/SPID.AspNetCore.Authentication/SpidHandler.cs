@@ -251,6 +251,11 @@ namespace SPID.AspNetCore.Authentication
         protected virtual async Task<bool> HandleRemoteSignOutAsync()
         {
             var (message, serializedResponse) = await ExtractInfoFromSignOutResponse();
+            if (message == null)
+            {
+                // not a logout response, e.g. the callback address was opened directly: pass the request to the next middleware
+                return false;
+            }
 
             AuthenticationProperties requestProperties = new AuthenticationProperties();
             requestProperties.Load(Request, Options.StateDataFormat);
@@ -453,6 +458,11 @@ namespace SPID.AspNetCore.Authentication
             {
                 var form = await Request.ReadFormAsync();
 
+                if (string.IsNullOrEmpty(form["SAMLResponse"]))
+                {
+                    return (null, null);
+                }
+
                 var serializedResponse = DecodePostMessage(form["SAMLResponse"][0]);
 
                 await logHandler.LogPostResponse(new PostResponse()
@@ -471,7 +481,7 @@ namespace SPID.AspNetCore.Authentication
                 );
             }
             else if (HttpMethods.IsGet(Request.Method)
-                && Request.Query.ContainsKey("SAMLResponse")
+                && !string.IsNullOrEmpty(Request.Query["SAMLResponse"])
                 && Request.Query.ContainsKey("RelayState"))
             {
                 var serializedResponse = DecompressString(Request.Query["SAMLResponse"].FirstOrDefault());
