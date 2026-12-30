@@ -521,6 +521,8 @@ namespace SPID.AspNetCore.Authentication.Saml
         {
             var xmlDoc = XmlHelpers.LoadXmlSecure(serializedResponse);
 
+            // the response itself must be signed: a signed element inside it does not authenticate the message
+            BusinessValidation.ValidationCondition(() => response.Signature == null, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
             // the signature must be verified against the certificates of the identity provider, not against the key embedded in the message
             BusinessValidation.ValidationNotNull(identityProvider, new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.InvalidSignature, SpidErrorCode.ResponseFirmaNonValida));
             BusinessValidation.ValidationCondition(() => !string.Equals(response.Issuer?.Value, identityProvider.EntityId, StringComparison.OrdinalIgnoreCase), new SpidException(ErrorLocalization.GenericMessage, ErrorLocalization.IssuerDifferentFromEntityId, SpidErrorCode.ResponseFirmaNonValida));
