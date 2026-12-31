@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Razor.TagHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -46,5 +47,33 @@ public class SpidProvidersTagHelperTests
 
         Assert.Contains("<a href=\"/login?idpname=01234567890\"><span class=\"spid-sr-only\">IdP di prova</span>", html);
         Assert.Contains("<img alt=\"IdP di prova\" src=\"https://idp.test/logo.svg\"", html);
+    }
+
+    [Theory]
+    [InlineData("IdP", "", "IdP")]
+    [InlineData("IdP", null, "IdP")]
+    [InlineData("", "", "01234567890")]
+    [InlineData(null, null, "01234567890")]
+    public async Task A_provider_without_display_name_is_announced_with_the_next_name_available(string? organizationName, string? displayName, string expected)
+    {
+        var registry = JsonSerializer.Serialize(new[]
+        {
+            new
+            {
+                entity_id = "https://idp.test/",
+                code = "01234567890",
+                organization_name = organizationName,
+                organization_display_name = displayName,
+                logo_uri = "https://idp.test/logo.svg",
+                signing_certificate_x509 = Array.Empty<string>(),
+                single_sign_on_service = Array.Empty<object>(),
+                single_logout_service = Array.Empty<object>()
+            }
+        });
+
+        var html = await Render(registry);
+
+        Assert.Contains($"<span class=\"spid-sr-only\">{expected}</span>", html);
+        Assert.Contains($"<img alt=\"{expected}\" src=\"https://idp.test/logo.svg\"", html);
     }
 }
