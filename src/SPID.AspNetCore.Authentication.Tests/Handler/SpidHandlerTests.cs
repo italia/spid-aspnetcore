@@ -1,5 +1,8 @@
+using Microsoft.AspNetCore.WebUtilities;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using SPID.AspNetCore.Authentication.Models;
 using SPID.AspNetCore.Authentication.Tests.Infrastructure;
 
@@ -195,6 +198,91 @@ public class SpidHandlerTests
         Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/me")).StatusCode);
     }
 
+    [Theory]
+    [InlineData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", "SHA256")]
+    [InlineData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha384", "SHA384")]
+    [InlineData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha512", "SHA512")]
+    public async Task Logout_response_signed_in_the_query_signs_the_user_out(string algorithm, string hash)
+    {
+        await using var host = await SpidTestHost.StartAsync(RequestMethod.Redirect);
+        await LoginAsync(host);
+        var request = await SpidTestHost.ReadSentMessageAsync(await host.GetAsync("/logout"));
+
+        var response = await host.GetAsync("/signout-spid?" + SpidFlow.SignedLogoutQuery(host, request.RelayState, SpidFlow.LogoutResponse(request.Xml),
+            algorithm: algorithm, hash: new HashAlgorithmName(hash)));
+
+        Assert.True(SpidFlow.IsRedirect(response), await response.Content.ReadAsStringAsync());
+        Assert.Equal("/bye", response.Headers.Location.OriginalString);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetAsync("/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_response_signed_inside_the_message_is_accepted_with_the_redirect_binding()
+    {
+        await using var host = await SpidTestHost.StartAsync(RequestMethod.Redirect);
+        await LoginAsync(host);
+        var request = await SpidTestHost.ReadSentMessageAsync(await host.GetAsync("/logout"));
+
+        var response = await host.GetAsync($"/signout-spid?SAMLResponse={Uri.EscapeDataString(SpidFlow.Compress(SpidFlow.SignedLogoutResponse(host, request.Xml)))}&RelayState={Uri.EscapeDataString(request.RelayState)}");
+
+        Assert.True(SpidFlow.IsRedirect(response), await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetAsync("/me")).StatusCode);
+    }
+
+    public static TheoryData<string> RejectedLogoutQueries() =>
+    [
+        "another key", "another request", "failure status", "another issuer", "SHA-1", "algorithm not allowed", "no signature", "no algorithm", "malformed signature",
+        "message replaced", "relay state replaced", "algorithm replaced", "message repeated", "message repeated with another case",
+        "signed query sent with the POST binding",
+    ];
+
+    [Theory]
+    [MemberData(nameof(RejectedLogoutQueries))]
+    public async Task Logout_response_without_a_valid_signature_in_the_query_does_not_sign_the_user_out(string scenario)
+    {
+        await using var host = await SpidTestHost.StartAsync(RequestMethod.Redirect, configure: o =>
+        {
+            if (scenario == "algorithm not allowed")
+            {
+                o.SignatureValidation.AllowedSignatureAlgorithms = ["http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"];
+            }
+        });
+        await LoginAsync(host);
+        var request = await SpidTestHost.ReadSentMessageAsync(await host.GetAsync("/logout"));
+        var xml = SpidFlow.LogoutResponse(request.Xml);
+        var forged = "SAMLResponse=" + Uri.EscapeDataString(SpidFlow.Compress(xml));
+        // signed by the identity provider, but for another request
+        var other = SpidFlow.SignedLogoutQuery(host, request.RelayState, SpidFlow.LogoutResponse(request.Xml, inResponseTo: "_another"));
+        var signed = SpidFlow.SignedLogoutQuery(host, request.RelayState, xml);
+
+        var query = scenario switch
+        {
+            "another key" => SpidFlow.SignedLogoutQuery(host, request.RelayState, xml, signer: TestPki.Attacker),
+            "another request" => other,
+            "failure status" => SpidFlow.SignedLogoutQuery(host, request.RelayState, SpidFlow.LogoutResponse(request.Xml, status: "urn:oasis:names:tc:SAML:2.0:status:Responder")),
+            "another issuer" => SpidFlow.SignedLogoutQuery(host, request.RelayState, xml.Replace(SpidTestContext.IdpEntityId, "https://another-idp.test")),
+            "SHA-1" => SpidFlow.SignedLogoutQuery(host, request.RelayState, xml, algorithm: "http://www.w3.org/2000/09/xmldsig#rsa-sha1", hash: HashAlgorithmName.SHA1),
+            "algorithm not allowed" => SpidFlow.SignedLogoutQuery(host, request.RelayState, xml, algorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512", hash: HashAlgorithmName.SHA512),
+            "no signature" => signed[..signed.IndexOf("&Signature=", StringComparison.Ordinal)],
+            "no algorithm" => Regex.Replace(signed, "&SigAlg=[^&]*", string.Empty),
+            "malformed signature" => Regex.Replace(signed, "&Signature=.*", "&Signature=***"),
+            "message replaced" => Regex.Replace(other, "SAMLResponse=[^&]*", forged),
+            "relay state replaced" => Regex.Replace(signed, "&RelayState=[^&]*", "&RelayState=another"),
+            "algorithm replaced" => signed.Replace("rsa-sha256", "rsa-sha512"),
+            "message repeated" => forged + "&" + other,
+            "message repeated with another case" => forged.Replace("SAMLResponse", "samlresponse") + "&" + other,
+            _ => signed,
+        };
+
+        HttpResponseMessage response = null;
+        var failure = await Record.ExceptionAsync(async () => response = scenario == "signed query sent with the POST binding"
+            ? await SpidFlow.PostResponseAsync(host, "/signout-spid?" + query, request.RelayState, xml)
+            : await host.GetAsync("/signout-spid?" + query));
+
+        Assert.True(failure is not null || !SpidFlow.IsRedirect(response));
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/me")).StatusCode);
+    }
+
     [Fact]
     public async Task Logout_with_the_redirect_binding_sends_a_signed_request()
     {
@@ -232,6 +320,28 @@ public class SpidHandlerTests
 
         // the request is passed to the next middleware: there is no endpoint for the callback path
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("GET", "")]
+    [InlineData("GET", "SAMLResponse=PGEvPg==")]
+    [InlineData("GET", "RelayState=state")]
+    [InlineData("POST", "")]
+    [InlineData("POST", "RelayState=state")]
+    [InlineData("POST", "SAMLResponse=")]
+    [InlineData("GET", "SAMLResponse=&RelayState=state")]
+    public async Task Logout_callback_without_message_is_skipped(string method, string parameters)
+    {
+        await using var host = await SpidTestHost.StartAsync();
+        await LoginAsync(host);
+
+        var response = method == "GET"
+            ? await host.GetAsync("/signout-spid?" + parameters)
+            : await host.PostFormAsync("/signout-spid", QueryHelpers.ParseQuery(parameters).ToDictionary(p => p.Key, p => p.Value.ToString()));
+
+        // the request is passed to the next middleware: there is no endpoint for the callback path
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/me")).StatusCode);
     }
 
     [Fact]
