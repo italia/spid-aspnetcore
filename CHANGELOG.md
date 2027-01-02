@@ -3,6 +3,13 @@
 Tutte le modifiche rilevanti del progetto sono documentate in questo file.
 Il formato si basa su [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e il progetto adotta il [Versionamento Semantico](https://semver.org/lang/it/).
 
+## [4.1.2]
+
+### Corretto
+- La `LogoutResponse` firmata nella query string (binding HTTP-Redirect, parametri `SigAlg` e `Signature`) viene ora verificata con i certificati di firma del metadata dell'IdP. Prima veniva rifiutata anche se corretta e l'utente restava collegato all'applicazione.
+- Una richiesta al `RemoteSignOutPath` senza `SAMLResponse`, ad esempio se l'indirizzo viene aperto a mano, passa al middleware successivo invece di terminare con un errore 500.
+- Nell'elenco del pulsante "Entra con SPID" il nome dell'IdP compare una sola volta nel testo per gli screen reader ed è usato anche come testo alternativo del logo, al posto del codice (la partita IVA per gli IdP del registro).
+
 ## [4.1.1]
 
 ### Sicurezza
