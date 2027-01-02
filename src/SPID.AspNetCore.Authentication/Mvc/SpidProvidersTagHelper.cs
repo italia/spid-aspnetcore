@@ -113,14 +113,16 @@ namespace SPID.AspNetCore.Authentication
                 var item = new TagBuilder("a");
                 item.Attributes.Add("href", $"{ChallengeUrl}{(ChallengeUrl.Contains("?") ? "&" : "?")}idpname={idp.Name}");
 
+                var displayName = new[] { idp.OrganizationDisplayName, idp.OrganizationName, idp.Name }
+                    .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+
                 var span = new TagBuilder("span");
                 span.AddCssClass("spid-sr-only");
-                span.InnerHtml.Append(idp.OrganizationDisplayName);
+                span.InnerHtml.Append(displayName);
 
                 var img = new TagBuilder("img");
                 img.Attributes.Add("src", idp.OrganizationLogoUrl);
-                img.Attributes.Add("alt", idp.Name);
-                span.InnerHtml.Append(idp.OrganizationDisplayName);
+                img.Attributes.Add("alt", displayName);
 
                 item.InnerHtml.AppendHtml(span).AppendHtml(img);
                 itemContainer.InnerHtml.AppendHtml(item);
